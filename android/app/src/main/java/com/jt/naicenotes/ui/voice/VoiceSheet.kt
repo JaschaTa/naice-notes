@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,14 +31,10 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
@@ -49,7 +44,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -76,6 +70,7 @@ import com.jt.naicenotes.data.voice.VoiceTarget
 import com.jt.naicenotes.data.voice.buildContext
 import com.jt.naicenotes.data.voice.item
 import com.jt.naicenotes.data.voice.resolveProposal
+import com.jt.naicenotes.ui.common.GripSheet
 import com.jt.naicenotes.ui.common.PendingSchedule
 import com.jt.naicenotes.ui.common.ScheduleDialog
 import com.jt.naicenotes.ui.common.SectionTile
@@ -118,7 +113,6 @@ private sealed interface Group {
  *
  * Owns [audio] and deletes it when it closes.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VoiceSheet(
     audio: File,
@@ -137,7 +131,6 @@ fun VoiceSheet(
     var state by remember { mutableStateOf<SheetState>(SheetState.Analysing) }
     var attempt by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
-    var closing by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Int?>(null) }
 
     DisposableEffect(audio) { onDispose { audio.delete() } }
@@ -159,27 +152,12 @@ fun VoiceSheet(
     }
 
     val review = state as? SheetState.Review
-    // A reviewed proposal is work: only Discard or Apply closes it, not a stray tap on the scrim.
-    val guarded = !closing && review != null && review.rows.isNotEmpty() &&
+    // A reviewed proposal is work: a stray tap on the scrim doesn't throw it away. Dragging the
+    // grip down, back, Discard and Apply still close it.
+    val guarded = review != null && review.rows.isNotEmpty() &&
         !review.rows.all { it.change is VoiceChange.Existing }
-    val guardedNow by rememberUpdatedState(guarded)
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden || !guardedNow },
-    )
 
-    fun close() {
-        closing = true
-        scope.launch { sheetState.hide() }.invokeOnCompletion { onClose() }
-    }
-
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp)
-                .imePadding(),
-        ) {
+    GripSheet(onDismiss = onClose, scrimCloses = !guarded, label = "Review voice note") { close ->
             when (val s = state) {
                 SheetState.Analysing -> {
                     Title("Listening…")
@@ -230,7 +208,6 @@ fun VoiceSheet(
                     )
                 }
             }
-        }
     }
 
     val editIndex = editing

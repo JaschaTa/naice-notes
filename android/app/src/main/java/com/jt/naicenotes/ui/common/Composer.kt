@@ -410,7 +410,12 @@ fun Composer(
                         onClick = { cancel() },
                         description = "Delete recording",
                     ) {
-                        Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                     held != null -> Row(
                         verticalAlignment = Alignment.CenterVertically,

@@ -239,6 +239,7 @@ Same feature and contract as the PWA (`../supabase/README.md`, "Voice notes"). W
 
 - The mic is one node for the whole hold (`MicButton`, `pointerInput` placed before the scale so travel is measured unscaled). Swapping it mid-gesture would lose the release, as on the web.
 - Leaving the app (`ON_STOP`) sends what was recorded if it's past the half-second tap threshold; leaving the screen throws it away.
+- The review is a `ui/common/GripSheet`, a port of the PWA's `Sheet` (grip up: full height; down: back to normal, then close; scrim taps can be switched off, the drag and back can't). Material's `ModalBottomSheet` was tried first: guarding it against scrim taps with `confirmValueChange` also made a drag down snap back, and it has no state taller than its content.
 - The widget's quick-add has the mic too. Applied from there, a toast replaces the undo snackbar, since the sheet is gone.
 
 ## Adding from outside the app

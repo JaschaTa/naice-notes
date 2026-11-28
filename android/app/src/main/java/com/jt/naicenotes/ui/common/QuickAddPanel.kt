@@ -20,11 +20,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,6 +120,8 @@ fun QuickAddPanel(
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 .padding(top = 12.dp),
         ) {
+          // Same as GripSheet: no Surface sets the content colour, so name it for anything that doesn't.
+          CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             LazyRow(
                 state = listState,
                 contentPadding = PaddingValues(horizontal = 10.dp),
@@ -171,6 +175,7 @@ fun QuickAddPanel(
                     focusRequester = focus,
                 )
             }
+          }
         }
     }
 
