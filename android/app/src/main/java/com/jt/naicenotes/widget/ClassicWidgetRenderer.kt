@@ -36,8 +36,8 @@ object ClassicWidgetRenderer {
      */
     private const val MAX_TILES = 8
 
-    /** Section colour behind an emoji, as an alpha out of 255. Full strength drowns the glyph. */
-    private const val EMOJI_TILE_TINT_ALPHA = 56
+    /** The coral wash behind every tile's glyph, as an alpha out of 255: the app's 22%. */
+    private const val TILE_WASH_ALPHA = 56
 
     private val TILE_IDS = intArrayOf(
         R.id.tile_0, R.id.tile_1, R.id.tile_2, R.id.tile_3,
@@ -147,7 +147,7 @@ object ClassicWidgetRenderer {
         )
 
         // ----- Add button -----
-        val accent = active?.color ?: Color.parseColor("#4CAF50")
+        val accent = ContextCompat.getColor(context, R.color.widget_accent)
         rv.setColorStateList(
             R.id.add_button, "setBackgroundTintList",
             ColorStateList.valueOf(accent),
@@ -216,10 +216,8 @@ object ClassicWidgetRenderer {
      * One section tile: glyph, tint and selected underline, plus the tap target that switches
      * the widget's active section.
      *
-     * The emoji and letter cases are deliberately styled differently. An emoji is already a
-     * multicoloured glyph, so it sits on a light wash of the section colour; a letter has no
-     * colour of its own, so it takes white-on-solid to stay legible. Both read as the same
-     * component because the shape and size never change.
+     * The app's tile (`SectionTile`) in RemoteViews: an emoji, or the first letter in coral, on a
+     * light wash of the brand coral. One look for both; `sections.color` isn't painted any more.
      */
     private fun renderTile(
         context: Context,
@@ -233,24 +231,22 @@ object ClassicWidgetRenderer {
         rv.setViewVisibility(TILE_IDS[idx], View.VISIBLE)
         rv.setTextViewText(glyphId, section.glyph)
 
-        if (section.hasEmoji) {
-            rv.setColorStateList(
-                glyphId, "setBackgroundTintList",
-                ColorStateList.valueOf(
-                    ColorUtils.setAlphaComponent(section.color, EMOJI_TILE_TINT_ALPHA),
+        rv.setColorStateList(
+            glyphId, "setBackgroundTintList",
+            ColorStateList.valueOf(
+                ColorUtils.setAlphaComponent(
+                    ContextCompat.getColor(context, R.color.widget_accent),
+                    TILE_WASH_ALPHA,
                 ),
-            )
-            rv.setTextColor(
-                glyphId,
-                ContextCompat.getColor(context, R.color.widget_text),
-            )
-        } else {
-            rv.setColorStateList(
-                glyphId, "setBackgroundTintList",
-                ColorStateList.valueOf(section.color),
-            )
-            rv.setTextColor(glyphId, Color.WHITE)
-        }
+            ),
+        )
+        rv.setTextColor(
+            glyphId,
+            ContextCompat.getColor(
+                context,
+                if (section.hasEmoji) R.color.widget_text else R.color.widget_accent_ink,
+            ),
+        )
 
         // Selected state rides on a separate view: RemoteViews can't add a stroke to a
         // drawable at runtime, and tinting the tile would tint any stroke along with it.
@@ -258,9 +254,10 @@ object ClassicWidgetRenderer {
             TILE_INDICATOR_IDS[idx],
             if (isActive) View.VISIBLE else View.INVISIBLE,
         )
+        // On-surface like the app rail's indicator, so it never reads as one section's colour.
         rv.setColorStateList(
             TILE_INDICATOR_IDS[idx], "setBackgroundTintList",
-            ColorStateList.valueOf(section.color),
+            ColorStateList.valueOf(ContextCompat.getColor(context, R.color.widget_text)),
         )
 
         val tileIntent = Intent(context, WidgetActionActivity::class.java).apply {

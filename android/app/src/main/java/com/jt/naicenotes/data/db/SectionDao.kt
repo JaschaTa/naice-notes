@@ -27,12 +27,12 @@ interface SectionDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(section: Section): Long
 
-    /** Everything the section dialog edits, in one write. */
+    /** Everything the section dialog edits, in one write. The colour column is left as it is. */
     @Query(
-        "UPDATE sections SET name = :name, emoji = :emoji, color = :color, " +
+        "UPDATE sections SET name = :name, emoji = :emoji, " +
             "remoteKind = :remoteKind, $TOUCH WHERE id = :id",
     )
-    suspend fun setDetails(id: Long, name: String, emoji: String?, color: Int, remoteKind: String?)
+    suspend fun setDetails(id: Long, name: String, emoji: String?, remoteKind: String?)
 
     @Query("UPDATE sections SET sortKey = :sortKey, $TOUCH WHERE id = :id")
     suspend fun setSortKey(id: Long, sortKey: String)

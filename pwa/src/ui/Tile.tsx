@@ -4,7 +4,7 @@ import { People } from './icons.tsx'
 
 /**
  * A section's tile: the emoji, or the first letter in coral, on a ~22% wash of the brand coral. One
- * look for both (Android still pairs a letter with white on solid, in each section's own colour).
+ * look for both, as Android's SectionTile.
  */
 export function Tile({ section, active, shared, class: extra = '' }: {
   section: Pick<Section, 'name' | 'emoji'>; active?: boolean; shared?: boolean; class?: string

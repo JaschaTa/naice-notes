@@ -49,13 +49,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,6 +77,7 @@ import com.jt.naicenotes.data.entity.Section
 import com.jt.naicenotes.data.sync.scanError
 import com.jt.naicenotes.data.util.ImageProcessor
 import com.jt.naicenotes.ui.util.rememberApp
+import com.jt.naicenotes.ui.theme.Brand
 import com.jt.naicenotes.ui.util.rememberRepository
 import kotlinx.coroutines.launch
 
@@ -157,8 +158,7 @@ fun ScanRecipeScreen(
         )
     }
 
-    val accentForTarget = sections.firstOrNull { it.id == targetId }
-        ?.let { Color(it.color) } ?: MaterialTheme.colorScheme.primary
+    val accentForTarget = Brand.colors.accent
 
     Scaffold(
         topBar = {
@@ -431,41 +431,30 @@ private fun ReviewContent(
     }
 }
 
+/** The PWA's `.scan-target`: an outlined pill, filled coral when it's the target. */
 @Composable
 private fun TargetPill(
     section: Section,
     isActive: Boolean,
     onClick: () -> Unit,
 ) {
-    val accent = Color(section.color)
-    val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+    val accent = Brand.colors.accent
     val bg = if (isActive) accent else Color.Transparent
     val fg = if (isActive) Color.White else MaterialTheme.colorScheme.onSurface
-    val border = if (isActive) accent else outline
-    val dotColor = if (isActive) Color.White else accent
+    val border = if (isActive) accent else MaterialTheme.colorScheme.outlineVariant
 
-    Row(
+    Text(
+        text = if (section.hasEmoji) "${section.glyph} ${section.name}" else section.name,
+        color = fg,
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+        maxLines = 1,
         modifier = Modifier
             .clip(CircleShape)
             .clickable(onClick = onClick)
             .background(bg, CircleShape)
             .border(1.5.dp, border, CircleShape)
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
-        Text(
-            text = section.name,
-            color = fg,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-        )
-    }
+    )
 }
 
 @Composable

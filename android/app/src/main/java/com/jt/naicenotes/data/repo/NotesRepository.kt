@@ -9,6 +9,11 @@ import com.jt.naicenotes.data.entity.PendingDelete
 import com.jt.naicenotes.data.entity.Section
 import com.jt.naicenotes.data.remote.LinkDetector
 import com.jt.naicenotes.data.util.nextDueAt
+import com.jt.naicenotes.data.voice.VoiceChange
+import com.jt.naicenotes.data.voice.VoiceResult
+import com.jt.naicenotes.data.voice.VoiceTarget
+import com.jt.naicenotes.data.voice.item
+import com.jt.naicenotes.ui.theme.BRAND_COLOR
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -53,27 +58,29 @@ class NotesRepository(
 
     suspend fun listItems(sectionId: Long): List<Item> = items.listBySection(sectionId)
 
+    suspend fun listAllItems(): List<Item> = items.listAll()
+
     suspend fun sectionCount(): Int = sections.count()
 
-    suspend fun addSection(name: String, color: Int, emoji: String? = null): Long {
+    /** Last in the rail. Every section wears the brand coral, so none is given a colour of its own. */
+    suspend fun addSection(name: String, emoji: String? = null): Long {
         val id = sections.insert(
-            Section(name = name, color = color, emoji = emoji, sortKey = keyAfter(sections.lastKey())),
+            Section(name = name, color = BRAND_COLOR, emoji = emoji, sortKey = keyAfter(sections.lastKey())),
         )
         onChange()
         return id
     }
 
     /**
-     * Everything a section's dialog can change, in one write. Name, icon, colour and the
-     * Claude flag are edited together, and saving them separately would mean three writes and
-     * three widget re-renders for one press of Save — and, worse, each one overwriting the
-     * stale copy the others started from.
+     * Everything a section's dialog can change, in one write. Name, icon and the Claude flag
+     * are edited together, and saving them separately would mean several writes and widget
+     * re-renders for one press of Save — and, worse, each one overwriting the stale copy the
+     * others started from.
      */
     suspend fun updateSection(
         section: Section,
         name: String,
         emoji: String?,
-        color: Int,
         makeClaudeSection: Boolean,
     ) {
         db.withTransaction {
@@ -90,7 +97,6 @@ class NotesRepository(
                 id = section.id,
                 name = name,
                 emoji = emoji,
-                color = color,
                 remoteKind = if (makeClaudeSection) Section.REMOTE_KIND_CLAUDE else section.remoteKind,
             )
         }
@@ -287,6 +293,111 @@ class NotesRepository(
         onChange()
     }
 
+    /**
+     * Writes what the user kept from a voice note's proposal, in one transaction: new lists last
+     * in the rail, new notes at the top of their lists in the order proposed, then the ticks and
+     * timers on existing notes. One write, one widget re-render, one sync, and one undo.
+     *
+     * Rows that went away while the review was open are skipped rather than failing the batch.
+     * A note added here never goes to the Claude section: the voice context leaves it out.
+     */
+    suspend fun applyVoice(changes: List<VoiceChange>): VoiceResult {
+        val links = mutableListOf<Pair<Long, String>>()
+        val result = db.withTransaction {
+            val created = mutableMapOf<String, Long>()
+            val sectionIds = mutableListOf<Long>()
+            changes.filterIsInstance<VoiceChange.NewList>().forEach { c ->
+                val id = sections.insert(
+                    Section(name = c.name, color = BRAND_COLOR, emoji = c.emoji, sortKey = keyAfter(sections.lastKey())),
+                )
+                created[c.key] = id
+                sectionIds += id
+            }
+
+            val adds = linkedMapOf<Long, MutableList<VoiceChange.Add>>()
+            changes.filterIsInstance<VoiceChange.Add>().forEach { c ->
+                val sectionId = when (val t = c.target) {
+                    is VoiceTarget.ToSection -> t.sectionId
+                    is VoiceTarget.ToNewList -> created[t.key]
+                } ?: return@forEach
+                adds.getOrPut(sectionId) { mutableListOf() } += c
+            }
+            val itemIds = mutableListOf<Long>()
+            adds.forEach { (sectionId, list) ->
+                val section = sections.byId(sectionId)
+                if (section == null || section.isClaudeSection) return@forEach
+                val rows = list.map { c ->
+                    Item(
+                        sectionId = sectionId,
+                        text = c.text,
+                        linkUrl = LinkDetector.findUrl(c.text),
+                        dueAt = c.dueAt,
+                        repeatWeeks = c.repeatWeeks,
+                    )
+                }
+                items.insertAllAtTop(sectionId, rows).zip(rows).forEach { (id, row) ->
+                    itemIds += id
+                    row.linkUrl?.let { links += id to it }
+                }
+            }
+
+            // Several changes can name one note; applied in order onto its current state.
+            val byItem = linkedMapOf<Long, MutableList<VoiceChange>>()
+            changes.forEach { c ->
+                if (c is VoiceChange.Existing) return@forEach
+                val item = c.item ?: return@forEach
+                byItem.getOrPut(item.id) { mutableListOf() } += c
+            }
+            val before = mutableListOf<Item>()
+            byItem.forEach { (id, list) ->
+                val current = items.byId(id) ?: return@forEach
+                // Moved into the Claude section while the review was open: leave the receipt alone.
+                if (sections.byId(current.sectionId)?.isClaudeSection != false) return@forEach
+                val next = list.fold(current) { row, c ->
+                    when (c) {
+                        is VoiceChange.Check -> row.copy(isChecked = true)
+                        is VoiceChange.Uncheck -> row.copy(isChecked = false)
+                        is VoiceChange.Reset -> row.copy(dueAt = c.dueAt)
+                        is VoiceChange.Activate -> row.copy(dueAt = c.dueAt)
+                        is VoiceChange.Schedule -> row.copy(dueAt = c.dueAt, repeatWeeks = c.repeatWeeks)
+                        else -> row
+                    }
+                }
+                before += current
+                items.setState(id, next.isChecked, next.dueAt, next.repeatWeeks)
+            }
+            VoiceResult(sectionIds, itemIds, before)
+        }
+        if (result.sectionIds.isNotEmpty() || result.itemIds.isNotEmpty() || result.before.isNotEmpty()) onChange()
+        links.forEach { (id, url) -> onLinkDetected(id, url) }
+        return result
+    }
+
+    /**
+     * Undo for [applyVoice]: the new notes and lists go, and every touched note gets back its
+     * ticked state and timer. Anything else edited since (a note's text, say) is kept.
+     */
+    suspend fun undoVoice(result: VoiceResult) {
+        db.withTransaction {
+            val createdSections = result.sectionIds.toSet()
+            result.itemIds.forEach { id ->
+                val item = items.byId(id) ?: return@forEach
+                // Those go with their section, which the server tombstones together.
+                if (item.sectionId in createdSections) return@forEach
+                outbox.queueDeletes(listOf(PendingDelete(item.uuid, PendingDelete.KIND_ITEM)))
+                items.deleteById(id)
+            }
+            result.before.forEach { was ->
+                if (items.byId(was.id) != null) items.setState(was.id, was.isChecked, was.dueAt, was.repeatWeeks)
+            }
+            result.sectionIds.forEach { id ->
+                val section = sections.byId(id) ?: return@forEach
+                outbox.queueDeletes(listOf(PendingDelete(section.uuid, PendingDelete.KIND_SECTION)))
+                sections.deleteById(id)
+            }
+        }
+        onChange()
+    }
 }
 
 /** An item owed to a remote inbox, paired with the section name the inbox wants reported. */

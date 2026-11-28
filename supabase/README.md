@@ -125,7 +125,7 @@ Privacy is set on the OpenRouter account, not per request:
 ## Voice notes (Edge Function `voice-notes`)
 
 `functions/voice-notes/index.ts` turns a voice memo into proposed changes to the user's lists. The
-apps send the recording (base64, as their MediaRecorder makes it: `m4a` from Safari, `webm` from
+apps send the recording (base64, as their MediaRecorder makes it: `m4a` from Safari and Android, `webm` from
 Chrome, ≤ 2 min at 32 kbps) plus every list and note under short refs (`s1`, `i1`, not ids), today's
 local date and the open list:
 

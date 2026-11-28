@@ -1,6 +1,9 @@
 package com.jt.naicenotes.data.sync
 
 import android.content.Context
+import com.jt.naicenotes.data.voice.WireContext
+import com.jt.naicenotes.data.voice.WireList
+import com.jt.naicenotes.data.voice.WireProposal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -109,9 +112,25 @@ class SupabaseClient(
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
+    /**
+     * The voice-notes model listens to up to two minutes of audio; the function gives it 60 s and
+     * answers 504 after that, so this waits a little longer than the function does.
+     */
+    private val voiceClient = client.newBuilder()
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .build()
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = false
+    }
+
+    /** A proposal comes from a model: a null where a list belongs reads as an empty list. */
+    private val proposalJson = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+        explicitNulls = false
     }
 
     /** Serialises refreshes: GoTrue rotates the refresh token, so two at once would race. */
@@ -280,6 +299,33 @@ class SupabaseClient(
             .filter(String::isNotEmpty)
     }
 
+    /**
+     * What a voice memo should change (supabase/functions/voice-notes): the recording, base64 in
+     * JSON like the PWA's, plus every list and note under short refs. Nothing is stored server-side.
+     */
+    suspend fun voiceNotes(m4a: ByteArray, context: WireContext): WireProposal {
+        val b = base ?: throw IllegalStateException("Sync isn't configured in this build")
+        val body = json.encodeToString(
+            VoiceRequest.serializer(),
+            VoiceRequest(
+                audio = Base64.getEncoder().encodeToString(m4a),
+                format = "m4a",
+                today = context.today,
+                weekday = context.weekday,
+                current = context.current,
+                lists = context.lists,
+            ),
+        )
+        val raw = authorized(voiceClient) { token ->
+            Request.Builder()
+                .url(b.newBuilder().addPathSegments("functions/v1/voice-notes").build())
+                .rest(token)
+                .post(body.toRequestBody(JSON))
+                .build()
+        }
+        return proposalJson.decodeFromString(WireProposal.serializer(), raw)
+    }
+
     /** Back into your personal space; the shared space and everyone else's access go. */
     suspend fun unshareSection(sectionUuid: String) {
         rpc("unshare_section", """{"p_section":${quote(sectionUuid)}}""")
@@ -417,6 +463,17 @@ class SupabaseClient(
     @Serializable
     private data class ScanResponse(val ingredients: List<String> = emptyList())
 
+    /** Every field without a default, so `current: null` is sent rather than left out. */
+    @Serializable
+    private data class VoiceRequest(
+        val audio: String,
+        val format: String,
+        val today: String,
+        val weekday: String,
+        val current: String?,
+        val lists: List<WireList>,
+    )
+
     @Serializable
     private data class TokenUser(val id: String, val email: String? = null)
 
@@ -463,6 +520,25 @@ fun scanError(e: Throwable): String {
         m.contains("HTTP 413") -> "That photo is too large."
         m.contains("HTTP 504") -> "The scan service did not answer in time."
         else -> "Scan failed. Try again."
+    }
+}
+
+/**
+ * A human message for a failed voice note, matching the PWA's wording. The function's own
+ * `{"error": "…"}` is shown when there is one ("recording too long", "the voice service did not
+ * answer in time"), capitalised into a sentence.
+ */
+fun voiceError(e: Throwable): String {
+    val m = e.message.orEmpty()
+    val serverSays = Regex(""""error"\s*:\s*"([^"]+)"""").find(m)?.groupValues?.get(1)
+    return when {
+        // No session, or a build without SUPABASE_URL (IllegalStateException from voiceNotes).
+        e is SignedOutException || e is IllegalStateException -> "Sign in to sync to use voice notes."
+        e is RemoteException && m.startsWith("network:") -> "You're offline. Voice notes need a connection."
+        m.contains("HTTP 401") -> "Your session expired. Sign in again to use voice notes."
+        serverSays != null ->
+            serverSays.replaceFirstChar { it.uppercase() } + if (serverSays.last() in ".!?") "" else "."
+        else -> "Something went wrong. Try again."
     }
 }
 

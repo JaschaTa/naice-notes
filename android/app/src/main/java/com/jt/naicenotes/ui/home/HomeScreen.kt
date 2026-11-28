@@ -7,7 +7,6 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +16,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,9 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -53,7 +52,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.RichTooltip
@@ -72,9 +70,10 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,7 +82,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -92,7 +90,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.SolidColor
@@ -133,11 +136,18 @@ import com.jt.naicenotes.ui.common.ShareDialog
 import com.jt.naicenotes.ui.common.ShareStep
 import com.jt.naicenotes.ui.common.SectionDialog
 import com.jt.naicenotes.ui.common.SectionEdit
+import com.jt.naicenotes.ui.common.SectionTile
+import com.jt.naicenotes.ui.common.Composer
+import com.jt.naicenotes.data.voice.singleTarget
+import com.jt.naicenotes.data.voice.summarize
+import com.jt.naicenotes.ui.theme.Brand
+import com.jt.naicenotes.ui.theme.DueAmber
+import com.jt.naicenotes.ui.voice.VoiceSheet
+import java.io.File
 import com.jt.naicenotes.ui.util.UiPrefs
 import com.jt.naicenotes.ui.util.formatDueDate
 import com.jt.naicenotes.ui.util.formatDueRelative
 import com.jt.naicenotes.ui.util.formatPushedAt
-import com.jt.naicenotes.ui.util.randomSectionColor
 import com.jt.naicenotes.ui.util.rememberApp
 import com.jt.naicenotes.ui.util.rememberNow
 import com.jt.naicenotes.ui.util.reorderWithin
@@ -163,24 +173,10 @@ private const val SWIPE_DELETE_FRACTION = 0.45f
 private val RAIL_WIDTH = 70.dp
 
 /**
- * The rail is near-black in both themes rather than following the Material You scheme. It's the
- * one surface that has to make section colours read as the accent, and a dynamic mid-tone
- * background fights nine saturated palette colours in a way a neutral dark doesn't.
+ * "This came due". Fixed rather than the coral: due-ness has to mean the same thing in every
+ * section, and must never read as the app's accent.
  */
-private val RAIL_BACKGROUND = Color(0xFF1A1D21)
-
-/** Unread-style badge on a rail tile. Fixed, not from the scheme — it must never read as a section colour. */
-private val BADGE_COLOR = Color(0xFFE01E5A)
-
-/**
- * "This came due". Fixed for the same reason the badge is, and more so: due-ness has to mean
- * the same thing in every section, and the nine section colours would make it read as
- * "Shopping" instead.
- */
-private val DUE_COLOR = Color(0xFFFFB300)
-
-/** A schedule is armed on the composer. One colour for "on", whatever the section's own is. */
-private val ARMED_COLOR = Color(0xFF4CAF50)
+private val DUE_COLOR = DueAmber
 
 /** Leading bar on a due row, drawn rather than laid out so it can't shift the content. */
 private val DUE_BAR_WIDTH = 3.dp
@@ -207,6 +203,7 @@ private sealed interface HomeDialog {
     data class EditTimer(val item: Item) : HomeDialog
     data object Account : HomeDialog
     data class Share(val step: ShareStep = ShareStep.MAIN) : HomeDialog
+    data class Voice(val audio: File) : HomeDialog
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -281,7 +278,7 @@ fun HomeScreen(
     }
 
     val selectedSection = sections.firstOrNull { it.id == selectedId }
-    val accent = selectedSection?.let { Color(it.color) } ?: MaterialTheme.colorScheme.primary
+    val accent = Brand.colors.accent
     val claudeSection = sections.firstOrNull { it.isClaudeSection }
     val app = rememberApp()
 
@@ -319,15 +316,17 @@ fun HomeScreen(
                 EmptyState(onCreate = { dialog = HomeDialog.NewSection })
             }
         } else if (selectedSection != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            ) {
+            // The rail runs the full height, under the status and navigation bars, and pads its
+            // own list instead; only the column beside it takes the insets.
+            Row(modifier = Modifier.fillMaxSize()) {
                 // Dropped entirely at zero width rather than kept as a 0dp LazyColumn.
                 if (railWidth > 0.dp) {
                     SectionRail(
                         width = railWidth,
+                        insets = PaddingValues(
+                            top = padding.calculateTopPadding(),
+                            bottom = padding.calculateBottomPadding(),
+                        ),
                         sections = sections,
                         selectedId = selectedSection.id,
                         counts = counts,
@@ -339,7 +338,16 @@ fun HomeScreen(
                         },
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(
+                            top = padding.calculateTopPadding(),
+                            bottom = padding.calculateBottomPadding(),
+                            end = padding.calculateEndPadding(LocalLayoutDirection.current),
+                            start = if (railWidth > 0.dp) 0.dp else padding.calculateStartPadding(LocalLayoutDirection.current),
+                        ),
+                ) {
                     ChannelHeader(
                         section = selectedSection,
                         counts = counts[selectedSection.id] ?: SectionCounts(open = 0, due = 0),
@@ -353,12 +361,13 @@ fun HomeScreen(
                         onDelete = { dialog = HomeDialog.DeleteSection },
                         onAccount = { dialog = HomeDialog.Account },
                         role = roleOf(selectedSection),
+                        shared = selectedSection.id in sharedIds,
                         // A server call, so only once signed in; never the Claude section,
                         // which doesn't leave the device.
                         canShare = signedIn && !selectedSection.isClaudeSection,
                         onShare = { step -> dialog = HomeDialog.Share(step) },
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     ItemsList(
                         sectionId = selectedSection.id,
                         accent = accent,
@@ -392,11 +401,22 @@ fun HomeScreen(
                     )
                     Composer(
                         section = selectedSection,
-                        accent = accent,
-                        claudeSection = claudeSection,
                         now = now,
+                        showClaude = true,
                         onScan = { onScan(selectedSection.id) },
-                        onSubmit = { text, sendToClaude, schedule ->
+                        // Voice notes go through the sync session, so the mic needs one.
+                        onVoice = if (signedIn) {
+                            { audio -> dialog = HomeDialog.Voice(audio) }
+                        } else {
+                            null
+                        },
+                        onVoiceError = { message ->
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+                            }
+                        },
+                        onSubmit = { text, schedule, sendToClaude ->
                             scope.launch {
                                 when {
                                     !sendToClaude -> {
@@ -435,6 +455,27 @@ fun HomeScreen(
     if (dialog == HomeDialog.Account) {
         AccountDialog(sync = app.sync, onDismiss = { dialog = null })
     }
+    (dialog as? HomeDialog.Voice)?.let { voice ->
+        VoiceSheet(
+            audio = voice.audio,
+            currentSectionId = selectedSection?.id,
+            onApplied = { result, changes ->
+                freshIds = freshIds + result.itemIds
+                // Show where the new notes went when they all went to one list.
+                singleTarget(result, changes)?.let { selectedId = it }
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val outcome = snackbarHostState.showSnackbar(
+                        message = summarize(changes),
+                        actionLabel = "Undo",
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (outcome == SnackbarResult.ActionPerformed) repo.undoVoice(result)
+                }
+            },
+            onClose = { dialog = null },
+        )
+    }
     (dialog as? HomeDialog.Share)?.let { share ->
         selectedSection?.let { section ->
             ShareDialog(
@@ -471,14 +512,14 @@ fun HomeScreen(
         totals = selectedSection?.let { totals[it.id] } ?: SectionTotals(checked = 0, total = 0),
         onCreateSection = { edit ->
             scope.launch {
-                selectedId = repo.addSection(edit.name, edit.color, edit.emoji)
+                selectedId = repo.addSection(edit.name, edit.emoji)
             }
             dialog = null
         },
         onEditSection = { edit ->
             selectedSection?.let {
                 scope.launch {
-                    repo.updateSection(it, edit.name, edit.emoji, edit.color, edit.makeClaudeSection)
+                    repo.updateSection(it, edit.name, edit.emoji, edit.makeClaudeSection)
                 }
             }
             dialog = null
@@ -514,6 +555,7 @@ private fun ChannelHeader(
     onDelete: () -> Unit,
     onAccount: () -> Unit,
     role: SectionRole,
+    shared: Boolean,
     canShare: Boolean,
     onShare: (ShareStep) -> Unit,
 ) {
@@ -528,7 +570,7 @@ private fun ChannelHeader(
         RailToggle(
             section = section,
             collapsed = railCollapsed,
-            accent = accent,
+            shared = shared,
             onClick = onToggleRail,
         )
         Column(modifier = Modifier.weight(1f)) {
@@ -599,7 +641,7 @@ private fun ChannelHeader(
                 )
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                // Three entries, not six. Name, icon, colour and the Claude flag are all
+                // Three entries, not six. Name, icon and the Claude flag are all
                 // properties of one section and are edited in one dialog; the two ways of
                 // emptying it are one choice, not two menu items a tap apart.
                 DropdownMenuItem(
@@ -607,7 +649,7 @@ private fun ChannelHeader(
                     onClick = { menuOpen = false; onClear() },
                 )
                 DropdownMenuItem(
-                    text = { Text("Edit section") },
+                    text = { Text("Edit section…") },
                     onClick = { menuOpen = false; onEdit() },
                 )
                 if (canShare) {
@@ -648,34 +690,28 @@ private fun ChannelHeader(
 private fun RailToggle(
     section: Section,
     collapsed: Boolean,
-    accent: Color,
+    shared: Boolean,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .size(42.dp)
             .clip(RoundedCornerShape(13.dp))
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = if (collapsed) "Show sections" else "Hide sections"
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (section.hasEmoji) accent.copy(alpha = 0.22f) else accent)
-                .semantics {
-                    contentDescription = if (collapsed) "Show sections" else "Hide sections"
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = section.glyph,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                ),
-                color = if (section.hasEmoji) Color.Unspecified else Color.White,
-            )
-        }
+        SectionTile(
+            section = section,
+            size = 32.dp,
+            corner = 10.dp,
+            emojiSize = 18.sp,
+            letterSize = 14.sp,
+            shared = shared,
+            markerSize = 15.dp,
+        )
     }
 }
 
@@ -683,6 +719,7 @@ private fun RailToggle(
 @Composable
 private fun SectionRail(
     width: Dp,
+    insets: PaddingValues,
     sections: List<Section>,
     selectedId: Long,
     counts: Map<Long, SectionCounts>,
@@ -726,16 +763,26 @@ private fun SectionRail(
         }
     }
 
+    val railColor = Brand.colors.rail
+    val line = MaterialTheme.colorScheme.outlineVariant
     LazyColumn(
         state = lazyListState,
         modifier = Modifier
             .width(width)
             .fillMaxHeight()
-            .background(RAIL_BACKGROUND)
+            .background(railColor)
+            // A hairline on the right sets it off from the list, like the header's bottom line.
+            .drawBehind {
+                val w = 1.dp.toPx()
+                drawRect(line, topLeft = Offset(size.width - w, 0f), size = Size(w, size.height))
+            }
             // Tiles keep their full size while the width animates, so without this they
             // spill over the content during the transition.
             .clipToBounds(),
-        contentPadding = PaddingValues(vertical = 8.dp),
+        contentPadding = PaddingValues(
+            top = insets.calculateTopPadding() + 8.dp,
+            bottom = insets.calculateBottomPadding() + 8.dp,
+        ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         items(railSections, key = { it.id }) { section ->
@@ -755,7 +802,7 @@ private fun SectionRail(
         if (claudeSections.isNotEmpty() && railSections.isNotEmpty()) {
             item("claude-divider") {
                 HorizontalDivider(
-                    color = Color.White.copy(alpha = 0.12f),
+                    color = MaterialTheme.colorScheme.outlineVariant,
                     modifier = Modifier.padding(vertical = 6.dp, horizontal = 14.dp),
                 )
             }
@@ -774,11 +821,8 @@ private fun SectionRail(
 
 /**
  * One rail entry: glyph tile, open-count badge, name, and the bar marking the active section.
- *
- * Emoji and letter tiles are styled differently on purpose. An emoji is already a multicoloured
- * glyph, so it sits on a wash of the section colour; a letter has no colour of its own and takes
- * white-on-solid to stay legible. The widget's `renderTile` makes the same distinction, so a
- * section looks the same in both places.
+ * The tile is the shared [SectionTile], so a section looks the same here, in the header, the
+ * move picker and the widget.
  */
 @Composable
 private fun RailTile(
@@ -789,7 +833,8 @@ private fun RailTile(
     dragHandleModifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val accent = Color(section.color)
+    val brand = Brand.colors
+    val onSurface = MaterialTheme.colorScheme.onSurface
 
     Box(
         modifier = dragHandleModifier
@@ -807,63 +852,22 @@ private fun RailTile(
                     .width(3.dp)
                     .height(30.dp)
                     .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
-                    .background(Color.White),
+                    .background(onSurface),
             )
         }
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(contentAlignment = Alignment.TopEnd) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(if (isActive) 15.dp else 13.dp))
-                        .background(
-                            if (section.hasEmoji) accent.copy(alpha = 0.22f) else accent,
-                        )
-                        .border(
-                            width = if (isActive) 1.5.dp else 0.dp,
-                            color = if (isActive) Color.White.copy(alpha = 0.9f) else Color.Transparent,
-                            shape = RoundedCornerShape(if (isActive) 15.dp else 13.dp),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = section.glyph,
-                        style = if (section.hasEmoji) {
-                            MaterialTheme.typography.titleLarge
-                        } else {
-                            MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                        },
-                        color = if (section.hasEmoji) Color.Unspecified else Color.White,
-                    )
-                }
+                SectionTile(
+                    section = section,
+                    corner = if (isActive) 15.dp else 13.dp,
+                    active = isActive,
+                    shared = shared,
+                    backdrop = brand.rail,
+                )
 
-                // Shared marker, bottom-left so it never competes with the count badge.
-                if (shared) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .offset(x = (-4).dp, y = 4.dp)
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(RAIL_BACKGROUND)
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.9f))
-                            .semantics { contentDescription = "Shared" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Filled.Person,
-                            contentDescription = null,
-                            tint = RAIL_BACKGROUND,
-                            modifier = Modifier.size(11.dp),
-                        )
-                    }
-                }
-
+                // One style for every count: open notes, nothing else. Due ones show in the
+                // header and as amber rows, not here.
                 if (counts.open > 0) {
                     Box(
                         modifier = Modifier
@@ -871,7 +875,7 @@ private fun RailTile(
                             .heightIn(min = 18.dp)
                             .widthIn(min = 18.dp)
                             .clip(CircleShape)
-                            .background(RAIL_BACKGROUND)
+                            .background(brand.rail)
                             .padding(2.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -880,16 +884,13 @@ private fun RailTile(
                                 .heightIn(min = 14.dp)
                                 .widthIn(min = 14.dp)
                                 .clip(CircleShape)
-                                // Amber wins over the normal badge colour: something in
-                                // here is owed, which is worth seeing from a section you
-                                // aren't looking at.
-                                .background(if (counts.due > 0) DUE_COLOR else BADGE_COLOR)
+                                .background(brand.accentInk)
                                 .padding(horizontal = 4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = if (counts.open > 99) "99+" else "${counts.open}",
-                                color = if (counts.due > 0) Color.Black else Color.White,
+                                color = brand.onBadge,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 9.sp,
@@ -902,7 +903,7 @@ private fun RailTile(
 
             Text(
                 text = section.name,
-                color = if (isActive) Color.White else Color.White.copy(alpha = 0.5f),
+                color = if (isActive) onSurface else MaterialTheme.colorScheme.outline,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 9.sp,
@@ -918,8 +919,10 @@ private fun RailTile(
     }
 }
 
+/** The "+" at the end of the rail: a dashed outline, so it reads as a slot rather than a section. */
 @Composable
 private fun NewSectionTile(onClick: () -> Unit) {
+    val dash = MaterialTheme.colorScheme.outlineVariant
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -930,14 +933,25 @@ private fun NewSectionTile(onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .size(42.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(Color.White.copy(alpha = 0.10f)),
+                .drawBehind {
+                    val stroke = 1.5.dp.toPx()
+                    drawRoundRect(
+                        color = dash,
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        cornerRadius = CornerRadius(13.dp.toPx() - stroke / 2),
+                        style = Stroke(
+                            width = stroke,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
+                        ),
+                    )
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Filled.Add,
                 contentDescription = "New section",
-                tint = Color.White.copy(alpha = 0.7f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -1410,7 +1424,7 @@ private fun ItemRow(
                         // The composer can only schedule a note as it's written; this is how
                         // one already on the list gets a timer, changes it, or loses it.
                         DropdownMenuItem(
-                            text = { Text(if (item.isScheduled) "Edit timer" else "Add timer") },
+                            text = { Text(if (item.isScheduled) "Edit timer…" else "Add timer…") },
                             onClick = { actionsOpen = false; onEditTimer() },
                         )
                         if (item.isLink) {
@@ -1649,224 +1663,6 @@ private fun openLink(context: android.content.Context, url: String?) {
         .onFailure { Toast.makeText(context, "No app can open this link", Toast.LENGTH_SHORT).show() }
 }
 
-/**
- * Boxed composer with its own tool rail — the redesign's one structural claim about adding.
- * The bottom toolbar is gone: scan lives here (and only here), per-section actions moved to
- * the header menu, and per-item actions moved onto the rows.
- *
- * Only actions that exist are shown. The mockup's link and voice buttons had nothing behind
- * them, so they aren't drawn.
- */
-@Composable
-private fun Composer(
-    section: Section,
-    accent: Color,
-    claudeSection: Section?,
-    now: Long,
-    onScan: () -> Unit,
-    onSubmit: (text: String, sendToClaude: Boolean, schedule: PendingSchedule) -> Unit,
-) {
-    var text by rememberSaveable { mutableStateOf("") }
-    // Sticky on purpose: capturing a run of tasks for Claude shouldn't mean re-arming the
-    // toggle for every one of them.
-    var sendToClaude by rememberSaveable { mutableStateOf(false) }
-    // Not sticky, unlike the Claude checkbox: a due date belongs to one note, and inheriting
-    // it silently is a bug you don't notice until the evidence is below a divider.
-    var schedule by remember { mutableStateOf(PendingSchedule()) }
-    var schedulingOpen by remember { mutableStateOf(false) }
-    val focused = text.isNotEmpty()
-
-    fun submit() {
-        val trimmed = text.trim()
-        if (trimmed.isNotEmpty()) {
-            onSubmit(trimmed, sendToClaude, schedule)
-            text = ""
-            schedule = PendingSchedule()
-        }
-    }
-
-    if (schedulingOpen) {
-        ScheduleDialog(
-            initial = schedule,
-            now = now,
-            onDismiss = { schedulingOpen = false },
-            onConfirm = { schedule = it; schedulingOpen = false },
-        )
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(
-                width = 1.5.dp,
-                color = if (focused) accent else MaterialTheme.colorScheme.outlineVariant,
-                shape = RoundedCornerShape(14.dp),
-            ),
-    ) {
-        // BasicTextField rather than Material's TextField: the latter forces a 56dp min
-        // height, which eats list rows once the keyboard is up.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 14.dp, end = 14.dp, top = 11.dp, bottom = 3.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (text.isEmpty()) {
-                Text(
-                    text = when {
-                        sendToClaude -> "Send to Claude"
-                        schedule.isArmed -> "Add to ${section.name}, scheduled"
-                        section.hasEmoji -> "Add to ${section.glyph} ${section.name}"
-                        else -> "Add to ${section.name}"
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            BasicTextField(
-                value = text,
-                onValueChange = { text = it },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
-                cursorBrush = SolidColor(accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { submit() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .clickable(onClick = onScan),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_photo_camera),
-                    contentDescription = "Scan recipe",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-            // A note that leaves for Claude never comes back, so there's nothing here for a
-            // due date to attach to: whichever of the two is armed puts the other out of reach.
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .then(
-                        if (schedule.isArmed) {
-                            Modifier.background(ARMED_COLOR.copy(alpha = 0.18f))
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .then(
-                        if (sendToClaude) Modifier else Modifier.clickable { schedulingOpen = true },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.DateRange,
-                    contentDescription = when {
-                        sendToClaude -> "Schedule unavailable while sending to Claude"
-                        schedule.isArmed -> "Scheduled — tap to change"
-                        else -> "Schedule this note"
-                    },
-                    tint = when {
-                        sendToClaude -> MaterialTheme.colorScheme.outlineVariant
-                        schedule.isArmed -> ARMED_COLOR
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-            // Available in every section: where a note goes is decided per note, not by a
-            // setting on the section you happen to be standing in. Still offered with no
-            // Claude section configured — the note is sent either way, it just can't be
-            // kept, and the confirmation says so.
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .then(
-                        if (schedule.isArmed) {
-                            Modifier
-                        } else {
-                            Modifier.clickable { sendToClaude = !sendToClaude }
-                        },
-                    )
-                    .padding(horizontal = 7.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                if (sendToClaude) {
-                    Icon(
-                        imageVector = Icons.Filled.CheckCircle,
-                        contentDescription = "Send to Claude, on",
-                        tint = accent,
-                        modifier = Modifier.size(17.dp),
-                    )
-                } else {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_widget_check_off),
-                        contentDescription = if (schedule.isArmed) {
-                            "Send to Claude unavailable while scheduled"
-                        } else {
-                            "Send to Claude, off"
-                        },
-                        tint = if (schedule.isArmed) {
-                            MaterialTheme.colorScheme.outlineVariant
-                        } else {
-                            MaterialTheme.colorScheme.outline
-                        },
-                        modifier = Modifier.size(17.dp),
-                    )
-                }
-                Text(
-                    text = "Claude",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = when {
-                        sendToClaude -> accent
-                        schedule.isArmed -> MaterialTheme.colorScheme.outlineVariant
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            IconButton(
-                onClick = { submit() },
-                enabled = text.isNotBlank(),
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = accent,
-                    contentColor = Color.White,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    disabledContentColor = MaterialTheme.colorScheme.outline,
-                ),
-                modifier = Modifier.size(34.dp),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.Send,
-                    contentDescription = "Add item",
-                    modifier = Modifier.size(17.dp),
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun EmptyState(onCreate: () -> Unit) {
     Box(
@@ -1911,9 +1707,6 @@ private fun HomeDialogs(
             confirmLabel = "Create",
             initialName = "",
             initialEmoji = null,
-            // Pre-picked so creating a section is still one field and a button, but visible
-            // and changeable rather than assigned behind your back.
-            initialColor = remember { randomSectionColor() },
             onDismiss = onDismiss,
             onConfirm = onCreateSection,
         )
@@ -1923,7 +1716,6 @@ private fun HomeDialogs(
                 confirmLabel = "Save",
                 initialName = it.name,
                 initialEmoji = it.emoji,
-                initialColor = it.color,
                 isClaudeSection = it.isClaudeSection,
                 showClaudeToggle = true,
                 onDismiss = onDismiss,
@@ -1961,6 +1753,7 @@ private fun HomeDialogs(
             onConfirm = { onSetTimer(dialog.item, it) },
         )
         is HomeDialog.Share -> Unit // drawn by HomeScreen, like Account
+        is HomeDialog.Voice -> Unit // likewise
         HomeDialog.Account -> Unit // drawn by HomeScreen, which has the app at hand
         null -> Unit
     }
@@ -1991,7 +1784,6 @@ private fun MoveToSectionDialog(
                     modifier = Modifier.padding(bottom = 12.dp),
                 )
                 sections.forEach { section ->
-                    val sectionAccent = Color(section.color)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2001,27 +1793,15 @@ private fun MoveToSectionDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(
-                                    if (section.hasEmoji) {
-                                        sectionAccent.copy(alpha = 0.22f)
-                                    } else {
-                                        sectionAccent
-                                    },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = section.glyph,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = if (section.hasEmoji) Color.Unspecified else Color.White,
-                            )
-                        }
+                        SectionTile(
+                            section = section,
+                            size = 34.dp,
+                            corner = 11.dp,
+                            emojiSize = 18.sp,
+                            letterSize = 16.sp,
+                            letterWeight = FontWeight.Bold,
+                            backdrop = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        )
                         Text(
                             text = section.name,
                             style = MaterialTheme.typography.bodyLarge,

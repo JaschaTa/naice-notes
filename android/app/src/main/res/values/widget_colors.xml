@@ -5,4 +5,8 @@
     <color name="widget_text_muted">#888888</color>
     <color name="widget_pill_bg_inactive">#15000000</color>
     <color name="widget_pill_text_inactive">#1A1A1A</color>
+    <!-- The brand coral: fills (tile wash, + button, ticks), and the shade for letters on the
+         widget's background (deeper in light mode for contrast, as the app's accentInk). -->
+    <color name="widget_accent">#F0806A</color>
+    <color name="widget_accent_ink">#D4503A</color>
 </resources>

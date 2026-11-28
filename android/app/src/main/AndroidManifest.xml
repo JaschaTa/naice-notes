@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Voice notes: asked for on the first hold of the composer's mic, never at launch. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:name=".NaiceNotesApp"
@@ -33,7 +35,8 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:label="@string/share_target_label"
-            android:theme="@style/Theme.NaiceNotes.Transparent">
+            android:theme="@style/Theme.NaiceNotes.Transparent"
+            android:windowSoftInputMode="adjustResize|stateAlwaysVisible">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
 
@@ -48,7 +51,8 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.NaiceNotes.Transparent" />
+            android:theme="@style/Theme.NaiceNotes.Transparent"
+            android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
 
         <activity
             android:name=".widget.WidgetActionActivity"

@@ -1,6 +1,5 @@
 /* Tokens. Android uses Material You (dynamic) for neutrals; these are fixed neutral stand-ins for
-   the roles it uses. The fixed colours (amber, armed) match HomeScreen.kt exactly. The rail
-   differs from Android's near-black on purpose: a light sidebar with a hairline, dark in dark mode. */
+   the roles it uses. The fixed colours (coral, amber, armed, rail) match Android's ui/theme/Brand.kt. */
 :root {
   --surface: #ffffff;
   --surface-high: #ebe9ee;

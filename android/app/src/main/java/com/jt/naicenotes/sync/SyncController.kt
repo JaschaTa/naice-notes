@@ -153,6 +153,19 @@ class SyncController(
         runCatching { client.scanRecipe(jpeg) }
             .onFailure { Log.w(TAG, "Recipe scan failed — ${it::class.java.simpleName}: ${it.message}") }
 
+    /**
+     * What a voice memo should change, via the voice-notes Edge Function. Online-only like
+     * [scanRecipe]; the caller shows the proposal for review and applies it through the
+     * repository. Logged on failure by class and message only, never the audio or the lists.
+     */
+    suspend fun voiceNotes(m4a: ByteArray, context: com.jt.naicenotes.data.voice.WireContext) =
+        runCatching { client.voiceNotes(m4a, context) }
+            .onFailure {
+                // A decode failure's message quotes the response, transcript and notes included.
+                val detail = if (it is kotlinx.serialization.SerializationException) "" else ": ${it.message?.take(200)}"
+                Log.w(TAG, "Voice note failed — ${it::class.java.simpleName}$detail")
+            }
+
     suspend fun share(section: Section, email: String) {
         syncOrThrow()
         val to = email.trim().lowercase()

@@ -28,6 +28,10 @@ interface ItemDao {
     @Query("SELECT * FROM items WHERE sectionId = :sectionId ORDER BY $ITEM_ORDER")
     suspend fun listBySection(sectionId: Long): List<Item>
 
+    /** Every note, for the voice-notes context: what the model may match speech against. */
+    @Query("SELECT * FROM items ORDER BY $ITEM_ORDER")
+    suspend fun listAll(): List<Item>
+
     @Query(
         "SELECT * FROM items WHERE linkUrl IS NOT NULL AND linkTitle IS NULL " +
             "AND linkFetchFailed = 0",
@@ -53,6 +57,13 @@ interface ItemDao {
 
     @Query("UPDATE items SET dueAt = :dueAt, repeatWeeks = :repeatWeeks, $TOUCH WHERE id = :id")
     suspend fun setSchedule(id: Long, dueAt: Long?, repeatWeeks: Int?)
+
+    /** Ticked state and timer in one write: what a voice note changes on a note, and what its undo puts back. */
+    @Query(
+        "UPDATE items SET isChecked = :checked, dueAt = :dueAt, repeatWeeks = :repeatWeeks, " +
+            "$TOUCH WHERE id = :id",
+    )
+    suspend fun setState(id: Long, checked: Boolean, dueAt: Long?, repeatWeeks: Int?)
 
     /**
      * Notes in a remote-backed section that never reached the inbox — the app was offline at

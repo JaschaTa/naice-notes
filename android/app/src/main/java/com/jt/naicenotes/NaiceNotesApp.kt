@@ -175,15 +175,13 @@ class NaiceNotesApp : Application() {
         // Not once signed in: an empty phone that's about to pull its notes shouldn't upload
         // two placeholder sections into the account first.
         if (repository.sectionCount() == 0 && !sync.hasSession) {
-            repository.addSection(name = "Shopping", color = SEED_COLOR_SHOPPING)
-            repository.addSection(name = "Work", color = SEED_COLOR_WORK)
+            repository.addSection(name = "Shopping")
+            repository.addSection(name = "Work")
         }
     }
 
     companion object {
         private const val TAG = "NaiceNotes"
-        private const val SEED_COLOR_SHOPPING = 0xFF4CAF50.toInt()
-        private const val SEED_COLOR_WORK = 0xFF2196F3.toInt()
 
         /** Keep a cold start cheap even if a lot of links failed while offline. */
         private const val MAX_RETRIES_PER_LAUNCH = 10
