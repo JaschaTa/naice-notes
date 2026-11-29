@@ -19,3 +19,13 @@ in Android 1.6.0 on 2026-11-28.
 - No port needed: the example lists are made by the server, and invite sign-up happens on the web
   (the link opens the browser).
 
+
+## Account: appearance, sign out, one-swipe close (PWA 1.8.0, 2026-11-29)
+
+- **Appearance** in Account, above About: Automatic · Light · Dark, saved per device (default
+  Automatic = follow the system). Android: override `AppCompatDelegate`/the Compose theme's dark
+  flag from a DataStore pref. PWA: `pwa/src/ui/theme.ts`, chips in `pwa/src/ui/AccountSheet.tsx`.
+- **Sign out** is a plain row like the others (normal colour, not red), set apart below About;
+  Delete account… stays red, apart at the very end.
+- **Account closes with one swipe down**: a sheet that opens at full height closes on the first
+  drag down instead of collapsing first (`pwa/src/ui/Sheet.tsx`).

@@ -6,14 +6,17 @@ import type { SyncStatus } from '../data/sync.ts'
 import { ShareIcon } from './icons.tsx'
 import { initial } from './Rail.tsx'
 import { Sheet } from './Sheet.tsx'
+import { THEMES, type Theme } from './theme.ts'
 
 /**
- * Account, a full-height sheet: you and your sync state, your invite link, About, Sign out, and
- * at the very end, apart from Sign out, Delete account.
+ * Account, a full-height sheet: you and your sync state, your invite link, Appearance, About,
+ * Sign out, and at the very end, apart from Sign out, Delete account.
  */
-export function AccountSheet({ session, status, onSignOut, onDelete, onToast, onClose }: {
+export function AccountSheet({ session, status, theme, onTheme, onSignOut, onDelete, onToast, onClose }: {
   session: Session
   status: SyncStatus
+  theme: Theme
+  onTheme: (theme: Theme) => void
   onSignOut: () => void
   onDelete: () => void
   onToast: (text: string) => void
@@ -54,6 +57,14 @@ export function AccountSheet({ session, status, onSignOut, onDelete, onToast, on
         </button>
       </section>
 
+      <div class="label" id="appearance">Appearance</div>
+      <div class="chips" role="radiogroup" aria-labelledby="appearance">
+        {THEMES.map((t) => (
+          <button key={t.value} class={t.value === theme ? 'chip on' : 'chip'} role="radio"
+            aria-checked={t.value === theme} onClick={() => onTheme(t.value)}>{t.label}</button>
+        ))}
+      </div>
+
       <div class="label">About</div>
       <a class="menu-item" href="/privacy/en/" target="_blank" rel="noopener">Privacy<span class="chev">↗</span></a>
       <a class="menu-item" href="/impressum/" target="_blank" rel="noopener">Impressum<span class="chev">↗</span></a>
@@ -61,9 +72,7 @@ export function AccountSheet({ session, status, onSignOut, onDelete, onToast, on
         <a class="menu-item" href={`mailto:${__CONTACT_EMAIL__}?subject=Naice%20Notes%20feedback`}>Send feedback<span class="chev">↗</span></a>
       )}
 
-      <div class="sheet-actions">
-        <button class="btn text danger" onClick={() => { onClose(); onSignOut() }}>Sign out</button>
-      </div>
+      <button class="menu-item account-out" onClick={() => { onClose(); onSignOut() }}>Sign out</button>
       <button class="menu-item danger account-delete" onClick={onDelete}>Delete account…</button>
       <p class="version">Version {__APP_VERSION__}</p>
     </Sheet>

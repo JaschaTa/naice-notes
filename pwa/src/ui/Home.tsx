@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Item, Section } from '../data/model.ts'
 import type { VoiceResult } from '../data/notes.ts'
 import type { VoiceChange } from '../data/voice.ts'
@@ -19,6 +19,7 @@ import { ClearSheet, MoveSheet, SectionSheet } from './SectionSheets.tsx'
 import { ConfirmSheet, MenuSheet } from './Sheet.tsx'
 import { Snackbar, type SnackbarMessage } from './Snackbar.tsx'
 import { Tile } from './Tile.tsx'
+import { applyTheme, isTheme, type Theme } from './theme.ts'
 import { useLive } from './useLive.ts'
 import { useNow } from './useNow.ts'
 import { summarize, VoiceSheet } from './VoiceSheet.tsx'
@@ -58,6 +59,10 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
   const welcomeKey = `welcomed.${session.userId}`
   const [welcome, setWelcome] = useState(() => isNew && !pref.get(welcomeKey))
   const [open, setOpen] = useState<Open | null>(null)
+  // Per device, like the rail: the phone and the laptop can want different things.
+  const [theme, setTheme] = useState<Theme>(() => { const t = pref.get('theme'); return isTheme(t) ? t : 'system' })
+  useLayoutEffect(() => applyTheme(theme), [theme])
+  function chooseTheme(t: Theme) { setTheme(t); pref.set('theme', t === 'system' ? null : t) }
   const [snack, setSnack] = useState<SnackbarMessage | null>(null)
   const [status, setStatus] = useState<SyncStatus>({ state: 'idle', lastSyncedAt: null })
   useEffect(() => engine.onStatus(setStatus), [engine])
@@ -225,7 +230,7 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
       )}
       {open?.kind === 'account' && (
         <AccountSheet session={session} status={status} onSignOut={onSignOut} onToast={toast} onClose={close}
-          onDelete={() => setOpen({ kind: 'deleteAccount' })} />
+          theme={theme} onTheme={chooseTheme} onDelete={() => setOpen({ kind: 'deleteAccount' })} />
       )}
       {open?.kind === 'deleteAccount' && (
         <DeleteAccountSheet session={session} sections={sections} roleOf={roleOf} onClose={close}

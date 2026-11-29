@@ -1,11 +1,12 @@
 import type { Session as AuthSession } from '@supabase/supabase-js'
 import type { ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { inviteCodeFromHash } from './data/account.ts'
 import { startSession, type Session } from './data/session.ts'
 import { supabase } from './lib/supabase.ts'
 import { isInstalled, isIos } from './platform.ts'
 import { Home } from './ui/Home.tsx'
+import { applyTheme } from './ui/theme.ts'
 import { DeadInvite, SignIn, useInviteCheck } from './ui/SignIn.tsx'
 
 const INVITE_KEY = 'naice.invite'
@@ -128,7 +129,13 @@ function InviteHead() {
   )
 }
 
+/** Signed out, the app is always light, like the landing page it comes from (see theme.ts). */
+function useLightMode() {
+  useLayoutEffect(() => applyTheme('light'), [])
+}
+
 function Shell({ children, head }: { children: ComponentChildren; head?: ComponentChildren }) {
+  useLightMode()
   return (
     <main class="shell">
       <img class="logo" src="/icon-192.png" alt="" width="80" height="80" />

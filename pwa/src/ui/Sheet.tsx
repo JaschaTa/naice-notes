@@ -13,14 +13,15 @@ const SETTLE_MS = 200
  * work that a stray tap above it shouldn't throw away. Escape always closes, it's deliberate.
  *
  * The grip works like iOS's: drag it up to open the sheet to full height, down to close it (from
- * full height, down first goes back to normal). Dragging down closes even when the scrim
+ * full height, down first goes back to normal, unless the sheet opened at full height: a page
+ * closes in one go). Dragging down closes even when the scrim
  * doesn't, because a drag is as deliberate as Escape. Only the grip strip takes the gesture;
  * the body below it scrolls, so a scroll can't be mistaken for a dismiss. Touch events, not
  * pointer events, for the reason in useRowGestures.ts.
  */
 export function Sheet({ onClose, children, label, scrimCloses = true, full = false }: {
   onClose: () => void; children: ComponentChildren; label?: string; scrimCloses?: boolean
-  /** Open at full height (a page rather than a dialog); the grip still collapses it. */
+  /** Open at full height (a page rather than a dialog); dragging the grip down closes it. */
   full?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -71,7 +72,7 @@ export function Sheet({ onClose, children, label, scrimCloses = true, full = fal
     el.style.transition = `transform ${SETTLE_MS}ms ease, height ${SETTLE_MS}ms ease`
     const down = d.dy > d.h0 * CLOSE_FRACTION || speed > FLICK_PX_PER_MS
     const up = -d.dy > EXPAND_PX || speed < -FLICK_PX_PER_MS
-    if (d.dy > 0 && down && !expanded) {
+    if (d.dy > 0 && down && (!expanded || full)) {
       el.style.transform = 'translateY(100%)'
       setTimeout(onClose, SETTLE_MS)
       return
