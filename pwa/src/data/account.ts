@@ -56,7 +56,7 @@ export type ShareOutcome = 'shared' | 'copied' | 'cancelled'
 
 /** The phone's share menu where there is one (WhatsApp, Messages, …), else the clipboard. */
 export async function shareInvite(url: string): Promise<ShareOutcome> {
-  const data = { title: 'Naice Notes', text: 'Join me on Naice Notes 🙂', url }
+  const data = { title: 'Naice Notes', text: 'Join me on Naice Notes. It\'s the only notes app you\'ll ever need.', url }
   if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
     try {
       await navigator.share(data)
