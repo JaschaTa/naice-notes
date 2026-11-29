@@ -111,6 +111,13 @@ input, textarea { font-size: max(16px, 1em); }
   line-height: 14px; text-align: center; background: var(--accent-ink); color: var(--surface); }
 .rail-add { display: flex; justify-content: center; padding: 6px 0; width: calc(var(--rail-width) - 1px); }
 .rail-add .tile { background: none; border: 1.5px dashed var(--outline-variant); color: var(--on-surface-variant); font-size: 26px; font-weight: 300; }
+/* You, at the foot of the rail: pushed down when there's room, pinned to the bottom when the rail scrolls. */
+.rail { display: flex; flex-direction: column; }
+.rail-me { position: sticky; bottom: 0; margin-top: auto; flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  width: calc(var(--rail-width) - 1px); padding: 10px 0 2px; background: var(--rail-bg); }
+.avatar { width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; flex: none;
+  background: var(--on-surface); color: var(--surface); font-size: 15px; font-weight: 800; }
+.avatar.big { width: 56px; height: 56px; border-radius: 28px; font-size: 22px; }
 
 /* ── Header ── */
 .header { display: flex; align-items: center; gap: 4px; padding: 6px 8px 8px 6px; border-bottom: 1px solid var(--outline-variant); }
@@ -350,3 +357,41 @@ input, textarea { font-size: max(16px, 1em); }
 
 @keyframes fade { from { opacity: 0 } }
 @keyframes rise { from { transform: translateY(24px); opacity: 0 } }
+
+/* ── Account ── */
+.me-head { display: flex; align-items: center; gap: 14px; }
+.me-who { min-width: 0; }
+.me-email { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-state { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 13px; color: var(--on-surface-variant); }
+.state-dot { width: 7px; height: 7px; border-radius: 4px; background: var(--armed); }
+.state-dot.syncing { background: var(--outline); }
+.state-dot.offline { background: var(--due); }
+.invite-card { margin-top: 18px; padding: 16px 14px 14px; border-radius: 16px; background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.invite-card h3 { margin: 0 0 2px; font-size: 16px; }
+.invite-card p { margin: 0 0 12px; font-size: 13px; line-height: 1.45; color: var(--on-surface-variant); }
+.btn.wide { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.btn.outline { background: none; color: var(--on-surface); border: 1.5px solid var(--outline-variant); }
+.btn.danger-fill { background: var(--error); color: #fff; }
+@media (prefers-color-scheme: dark) { .btn.danger-fill { color: var(--on-error-container); background: var(--error-container); } }
+a.menu-item { color: inherit; text-decoration: none; }
+.menu-item .chev { margin-left: auto; color: var(--outline); }
+.account-delete { margin-top: 18px; border-top: 1px solid var(--surface-high); }
+.version { margin: 10px 0 0; text-align: center; font-size: 12px; color: var(--outline); }
+.delete-list { margin: 4px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.45; }
+.delete-list li { padding: 8px 0; border-bottom: 1px solid var(--surface-high); }
+.delete-list li:last-child { border-bottom: 0; }
+label.label { display: block; }
+
+/* ── Invite sign-up: the landing page's headline ── */
+.invite-chip { margin: 0; padding: 7px 14px; border-radius: 20px; background: var(--surface-high); font-size: 14px; }
+.invite-hero { margin: 4px 0 0; font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-size: 52px; line-height: .95; letter-spacing: -0.02em; }
+.invite-hero em { display: block; font-style: italic; color: var(--accent-ink); }
+.invite-sub { margin: -4px 0 0; font-size: 17px; color: var(--on-surface-variant); }
+.signin .hint a { color: inherit; }
+
+/* ── Welcome card, once for a new account ── */
+.welcome { position: relative; display: flex; gap: 10px; margin: 0 10px 8px; padding: 12px 36px 12px 14px; border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-size: 13px; line-height: 1.45; color: var(--on-surface-variant); }
+.welcome p { margin: 0; }
+.welcome b { color: var(--on-surface); }
+.welcome-close { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 16px; color: var(--outline); font-size: 13px; }

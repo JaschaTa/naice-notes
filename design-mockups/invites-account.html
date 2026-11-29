@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Naice Notes — Invites &amp; account (mock)</title>
+<style>
+  @font-face { font-family: 'Instrument Serif'; font-style: normal; font-weight: 400; src: url('landing-assets/fonts/instrument-serif-normal-latin.woff2') format('woff2'); }
+  @font-face { font-family: 'Instrument Serif'; font-style: italic; font-weight: 400; src: url('landing-assets/fonts/instrument-serif-italic-latin.woff2') format('woff2'); }
+  /* Stage */
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 28px 80px; background: #1c1c1e; color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  .top { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  .top h1 { margin: 0; font-size: 22px; font-weight: 600; }
+  .toggle { margin-left: auto; background: #2c2c2e; color: #fff; border: 1px solid #444; border-radius: 10px; padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .lede { color: rgba(255,255,255,.65); max-width: 900px; line-height: 1.6; margin: 8px 0 0; font-size: 14px; }
+  .lede b { color: #fff; }
+  .flow { margin-top: 44px; }
+  .flow > h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.55); margin: 0 0 4px; }
+  .flow > p { color: rgba(255,255,255,.6); margin: 0 0 18px; font-size: 14px; max-width: 900px; line-height: 1.55; }
+  .frames { display: flex; gap: 28px; overflow-x: auto; padding: 12px 12px 12px; margin: 0 -12px; align-items: flex-start; }
+  .frame { flex: none; width: 360px; }
+  .cap { margin-top: 12px; font-size: 13px; line-height: 1.55; color: rgba(255,255,255,.7); }
+  .cap b { color: #fff; }
+  .cap code { font-size: 12px; }
+  .cap .n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 10px; background: #f0806a; color: #1c1c1e;
+    font-size: 11px; font-weight: 800; margin-right: 6px; }
+  .cap .q { display: block; margin-top: 6px; color: #ffcf7a; }
+  .box { margin-top: 48px; max-width: 900px; background: #2a2a2c; border-radius: 14px; padding: 18px 22px; font-size: 14px; line-height: 1.6; color: rgba(255,255,255,.75); }
+  .box h2 { margin: 0 0 8px; font-size: 15px; color: #fff; }
+  .box li { margin: 4px 0; }
+  .box b { color: #fff; }
+
+  /* Phone, with the app's tokens (pwa/src/index.css) */
+  .phone {
+    --surface: #ffffff; --surface-high: #ebe9ee; --surface-highest: #e3e1e6; --on-surface: #1b1b1f; --on-surface-variant: #46464f;
+    --outline: #777680; --outline-variant: #c7c5d0; --error: #ba1a1a; --error-container: #ffdad6; --on-error-container: #410002;
+    --scrim: rgb(0 0 0 / .32); --rail-bg: #f4f3f6; --due: #ffb300; --accent: #f0806a; --accent-ink: #d4503a; --rail-width: 70px;
+    --ios-sheet: #f2f2f7; --ios-cell: #ffffff;
+    position: relative; width: 360px; height: 760px; border-radius: 44px; overflow: hidden; background: var(--surface); color: var(--on-surface);
+    box-shadow: 0 0 0 10px #0c0c0d, 0 0 0 11px #3a3a3c, 0 24px 60px rgb(0 0 0 / .5); font-size: 16px;
+  }
+  .dark .phone {
+    --surface: #131316; --surface-high: #2a2a2e; --surface-highest: #35353a; --on-surface: #e4e2e6; --on-surface-variant: #c7c5d0;
+    --outline: #918f9a; --outline-variant: #46464f; --error: #ffb4ab; --error-container: #93000a; --on-error-container: #ffdad6;
+    --scrim: rgb(0 0 0 / .55); --rail-bg: #0e0e11; --accent-ink: #f0806a; --ios-sheet: #1c1c1e; --ios-cell: #2c2c2e;
+  }
+  :where(.phone) :where(button) { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
+  .status { position: absolute; top: 0; left: 0; right: 0; height: 46px; display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 30px 0; font-size: 14px; font-weight: 600; z-index: 5; }
+  .island { position: absolute; top: 10px; left: 50%; translate: -50% 0; width: 108px; height: 30px; border-radius: 16px; background: #000; z-index: 6; }
+  .home-ind { position: absolute; bottom: 7px; left: 50%; translate: -50% 0; width: 124px; height: 5px; border-radius: 3px; background: var(--on-surface); opacity: .85; z-index: 80; }
+
+  /* App layout */
+  .app { position: absolute; inset: 0; display: flex; }
+  .rail { width: var(--rail-width); flex: none; background: var(--rail-bg); border-right: 1px solid var(--outline-variant);
+    padding: 54px 0 26px; display: flex; flex-direction: column; }
+  .rail-entry { position: relative; display: flex; flex-direction: column; align-items: center; width: 69px; padding: 4px 0; }
+  .rail-indicator { position: absolute; left: 0; top: 6px; width: 3px; height: 30px; background: var(--on-surface); border-radius: 0 3px 3px 0; }
+  .tile { position: relative; width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; font-size: 22px; line-height: 1;
+    background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .tile.active { border-radius: 15px; box-shadow: 0 0 0 2px var(--rail-bg), 0 0 0 3.5px var(--on-surface); }
+  .rail-name { width: 62px; margin-top: 3px; font-size: 9px; font-weight: 700; text-align: center; color: var(--outline); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rail-name.active { color: var(--on-surface); }
+  .badge { position: absolute; top: 0; right: 7px; min-width: 18px; height: 18px; padding: 2px; border-radius: 9px; background: var(--rail-bg); }
+  .badge span { display: block; min-width: 14px; height: 14px; padding: 0 4px; border-radius: 7px; font-size: 9px; font-weight: 800; line-height: 14px; text-align: center; background: var(--accent-ink); color: var(--surface); }
+  .rail-add { display: flex; justify-content: center; padding: 6px 0; width: 69px; }
+  .rail-add .tile { background: none; border: 1.5px dashed var(--outline-variant); color: var(--on-surface-variant); font-size: 26px; font-weight: 300; }
+  .tile-shared { position: absolute; right: -5px; bottom: -5px; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center;
+    background: var(--on-surface); color: var(--surface); box-shadow: 0 0 0 1.5px var(--rail-bg); font-size: 10px; }
+  .grow { flex: 1; }
+  .me { display: flex; flex-direction: column; align-items: center; width: 69px; gap: 3px; }
+  .avatar { width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; font-size: 15px; font-weight: 800;
+    background: var(--on-surface); color: var(--surface); position: relative; flex: none; }
+  .avatar.big { width: 56px; height: 56px; border-radius: 28px; font-size: 22px; }
+  .avatar.coral { background: var(--accent); color: #fff; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-top: 46px; }
+  .header { display: flex; align-items: center; gap: 4px; padding: 6px 8px 8px 6px; border-bottom: 1px solid var(--outline-variant); }
+  .rail-toggle { width: 42px; height: 42px; display: grid; place-items: center; flex: none; }
+  .rail-toggle .tile { width: 32px; height: 32px; border-radius: 10px; font-size: 18px; }
+  .header-text { flex: 1; min-width: 0; }
+  .header-name { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.5px; }
+  .header-counts { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12px; color: var(--on-surface-variant); }
+  .dot { width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
+  .icon-btn { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; color: var(--on-surface-variant); flex: none; }
+  .list { flex: 1; overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+  .check { width: 32px; height: 32px; display: grid; place-items: center; flex: none; }
+  .circle { width: 20px; height: 20px; border-radius: 10px; border: 2px solid var(--outline); }
+  .row-text { flex: 1; padding: 6px 0; line-height: 24px; letter-spacing: .5px; }
+  .composer { margin: 8px 10px 26px; border-radius: 14px; border: 1.5px solid var(--outline-variant); }
+  .composer-input { padding: 11px 14px 3px; line-height: 24px; color: var(--on-surface-variant); }
+  .composer-tools { display: flex; align-items: center; gap: 2px; padding: 2px 6px 6px; }
+  .tool { width: 40px; height: 40px; display: grid; place-items: center; color: var(--on-surface-variant); }
+  .send { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; background: var(--surface-highest); color: var(--outline); }
+
+  /* Sheets */
+  .scrim { position: absolute; inset: 0; z-index: 50; background: var(--scrim); display: flex; align-items: flex-end; }
+  .sheet { width: 100%; max-height: 88%; display: flex; flex-direction: column; background: var(--surface); border-radius: 20px 20px 0 0; overflow: hidden; }
+  .sheet.expanded { height: calc(100% - 58px); max-height: none; }
+  .sheet-handle { flex: none; padding: 8px 0 12px; }
+  .sheet-grip { width: 36px; height: 5px; border-radius: 3px; background: var(--outline-variant); margin: 0 auto; }
+  .sheet-body { flex: 1; min-height: 0; overflow: hidden; padding: 0 20px 30px; }
+  .sheet h2 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
+  .sub { margin: 0 0 12px; font-size: 14px; color: var(--on-surface-variant); line-height: 1.45; }
+  .sheet-actions { display: flex; justify-content: flex-end; gap: 4px; margin-top: 18px; }
+  .label { margin: 18px 0 6px; font-size: 11px; font-weight: 800; letter-spacing: .07em; color: var(--outline); text-transform: uppercase; }
+  .menu-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 4px; font-size: 16px; text-align: left; border-bottom: 1px solid var(--surface-high); }
+  .menu-item:last-child { border-bottom: 0; }
+  .menu-item.danger { color: var(--error); }
+  .menu-item .chev { margin-left: auto; color: var(--outline); }
+  .field { font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--outline-variant); width: 100%; color: var(--on-surface-variant); background: transparent; }
+  .field.typed { color: var(--on-surface); outline: 2px solid var(--accent); outline-offset: -1px; }
+  .inline-field { display: flex; gap: 8px; }
+  .inline-field .field { flex: 1; min-width: 0; }
+  .btn { font-size: 16px; font-weight: 600; padding: 11px 16px; border-radius: 12px; background: var(--accent); color: #fff; }
+  .btn.off { opacity: .45; }
+  .btn.text { background: none; color: var(--accent-ink); padding: 10px 12px; }
+  .btn.text.danger { color: var(--error); }
+  .btn.outline { background: none; color: var(--on-surface); border: 1.5px solid var(--outline-variant); }
+  .btn.danger-fill { background: var(--error); color: #fff; }
+  .dark .btn.danger-fill { color: #410002; }
+  .btn.wide { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .hint { margin: 6px 0 0; font-size: 12px; color: var(--on-surface-variant); line-height: 1.45; }
+  .error { margin: 8px 0 0; font-size: 13px; color: var(--error); line-height: 1.45; }
+  .person { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--outline-variant); font-size: 15px; }
+  .person:last-child { border-bottom: 0; }
+  .person-email { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .person-status { flex: none; font-size: 13px; color: var(--on-surface-variant); }
+  .me-head { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
+  .me-head .who { min-width: 0; }
+  .me-head .email { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .me-head .state { font-size: 13px; color: var(--on-surface-variant); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+  .ok-dot { width: 7px; height: 7px; border-radius: 4px; background: #4caf50; }
+  .card { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border-radius: 16px; padding: 16px 14px 14px; margin-top: 16px; }
+  .card h3 { margin: 0 0 2px; font-size: 16px; }
+  .card p { margin: 0 0 12px; font-size: 13px; color: var(--on-surface-variant); line-height: 1.45; }
+  .muted-small { font-size: 12px; color: var(--outline); text-align: center; margin-top: 14px; }
+  .bullets { margin: 4px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.45; }
+  .bullets li { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--surface-high); }
+  .bullets li:last-child { border-bottom: 0; }
+  .bullets .ic { flex: none; width: 20px; text-align: center; }
+  .snackbar { position: absolute; left: 12px; right: 12px; bottom: 36px; z-index: 70; display: flex; align-items: center; gap: 8px;
+    background: #322f35; color: #f5eff7; border-radius: 6px; padding: 6px 8px 6px 16px; font-size: 14px; box-shadow: 0 4px 14px rgb(0 0 0 / .25); }
+  .snackbar span { flex: 1; padding: 8px 0; }
+  .or { display: flex; align-items: center; gap: 10px; margin: 16px 0 10px; font-size: 12px; color: var(--outline); }
+  .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--outline-variant); }
+
+  /* Signed-out shell / invite page */
+  .shell { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 80px 22px 30px; text-align: center; }
+  .shell h1 { margin: 0; font-size: 26px; line-height: 1.2; }
+  .logo { width: 72px; height: 72px; border-radius: 20px; background: var(--accent); display: grid; place-items: center; color: #fff; font-size: 32px; font-weight: 800; }
+  .card2 { width: 100%; background: var(--surface-high); border-radius: 16px; padding: 16px 20px; text-align: left; }
+  .card2 h2 { margin: 0 0 12px; font-size: 17px; }
+  .card2 label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--on-surface-variant); margin-bottom: 12px; }
+  .shell .muted { color: var(--on-surface-variant); font-size: 15px; line-height: 1.5; margin: 0; }
+  .legal-links { font-size: 12px; color: var(--outline); margin-top: auto; }
+  .inviter { display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 30px; background: var(--surface-high); font-size: 14px; }
+  .inviter .avatar { width: 30px; height: 30px; font-size: 13px; }
+
+  /* Empty state */
+  .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 24px; gap: 4px; }
+  .empty h2 { margin: 0; font-size: 22px; }
+  .empty p { margin: 4px 0 14px; color: var(--on-surface-variant); font-size: 15px; line-height: 1.5; }
+  .tipcard { margin: 0 12px 26px; padding: 12px 14px; border-radius: 14px; background: var(--surface-high); font-size: 13px; line-height: 1.45; color: var(--on-surface-variant); display: flex; gap: 10px; }
+  .tipcard b { color: var(--on-surface); }
+
+  /* iOS share sheet (navigator.share) */
+  .ios-sheet { width: 100%; background: var(--ios-sheet); border-radius: 14px 14px 0 0; padding: 8px 0 30px; }
+  .ios-head { display: flex; gap: 12px; align-items: center; padding: 6px 16px 14px; border-bottom: 1px solid var(--outline-variant); }
+  .ios-head .appicon { width: 44px; height: 44px; border-radius: 10px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 20px; flex: none; }
+  .ios-head .t { font-size: 14px; font-weight: 600; }
+  .ios-head .u { font-size: 12px; color: var(--on-surface-variant); }
+  .ios-head .x { margin-left: auto; width: 28px; height: 28px; border-radius: 14px; background: var(--surface-highest); display: grid; place-items: center; font-size: 13px; color: var(--on-surface-variant); }
+  .ios-apps { display: flex; gap: 14px; padding: 16px 16px 12px; overflow: hidden; }
+  .ios-app { width: 60px; text-align: center; font-size: 11px; flex: none; }
+  .ios-app .ic { width: 60px; height: 60px; border-radius: 14px; display: grid; place-items: center; font-size: 28px; margin-bottom: 5px; color: #fff; }
+  .ios-actions { margin: 4px 16px 0; background: var(--ios-cell); border-radius: 12px; }
+  .ios-actions div { display: flex; justify-content: space-between; padding: 13px 16px; font-size: 16px; border-bottom: 1px solid var(--surface-high); }
+  .ios-actions div:last-child { border-bottom: 0; }
+
+  /* WhatsApp */
+  .wa { position: absolute; inset: 0; background: #efeae2; display: flex; flex-direction: column; padding-top: 46px; }
+  .dark .wa { background: #0b141a; }
+  .wa-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px 10px; background: #f6f6f6; border-bottom: 1px solid #ddd; color: #111; }
+  .dark .wa-bar { background: #1f2c34; border-color: #222; color: #e9edef; }
+  .wa-bar .back { color: #007aff; font-size: 22px; }
+  .wa-bar .pic { width: 34px; height: 34px; border-radius: 17px; background: #9ccfd8; display: grid; place-items: center; font-weight: 700; color: #fff; }
+  .wa-bar .nm { font-weight: 600; font-size: 16px; }
+  .wa-bar .st { font-size: 12px; color: #667781; }
+  .wa-chat { flex: 1; padding: 14px 10px; display: flex; flex-direction: column; gap: 8px; }
+  .bub { max-width: 82%; padding: 6px 8px 4px; border-radius: 8px; font-size: 15px; line-height: 1.35; box-shadow: 0 1px 1px rgb(0 0 0 / .1); color: #111; }
+  .dark .bub { color: #e9edef; }
+  .bub.in { background: #fff; align-self: flex-start; }
+  .bub.out { background: #d9fdd3; align-self: flex-end; }
+  .dark .bub.in { background: #202c33; }
+  .dark .bub.out { background: #005c4b; }
+  .bub .time { font-size: 11px; color: #667781; text-align: right; margin-top: 2px; }
+  .dark .bub .time { color: #8696a0; }
+  .bub a { color: #027eb5; word-break: break-all; }
+  .dark .bub a { color: #53bdeb; }
+  .preview { border-radius: 6px; overflow: hidden; background: rgb(0 0 0 / .05); margin-bottom: 6px; }
+  .dark .preview { background: rgb(0 0 0 / .2); }
+  .preview .img { height: 120px; background: linear-gradient(135deg, #f0806a, #f6b2a4); display: grid; place-items: center; color: #fff; }
+  .preview .img .big { font-size: 22px; font-weight: 800; letter-spacing: -.3px; }
+  .preview .img .small { font-size: 12px; opacity: .9; }
+  .preview .meta { padding: 6px 8px; }
+  .preview .meta .t { font-weight: 600; font-size: 14px; }
+  .preview .meta .d { font-size: 12px; color: #667781; }
+  .preview .meta .h { font-size: 11px; color: #667781; margin-top: 2px; }
+  .wa-input { display: flex; gap: 8px; align-items: center; padding: 8px 10px 30px; background: #f6f6f6; }
+  .dark .wa-input { background: #1f2c34; }
+  .wa-input div { flex: 1; height: 34px; border-radius: 17px; background: #fff; }
+  .dark .wa-input div { background: #2a3942; }
+
+  .hero { font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-size: 58px; line-height: .95; letter-spacing: -.02em; margin: 6px 0 0; }
+  .hero em { font-style: italic; color: var(--accent-ink); display: block; }
+  .hero-sub { font-size: 17px; color: var(--on-surface-variant); margin: -4px 0 4px; }
+  .glyph { flex: none; padding: 5px; border-radius: 50%; font-size: 12px; line-height: 1; }
+  .row.due { background: color-mix(in srgb, var(--due) 7%, var(--surface)); position: relative; }
+  .row.due::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--due); }
+  .row.due .row-text { font-weight: 600; }
+  .row.due .glyph { background: color-mix(in srgb, var(--due) 20%, transparent); }
+  .row.waiting .row-text { color: var(--outline); }
+  .row.checked .row-text { text-decoration: line-through; color: var(--on-surface-variant); }
+  .tick { width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+  .not-due { display: flex; align-items: center; gap: 10px; padding: 14px 16px; font-size: 11px; font-weight: 800; letter-spacing: .07em; color: var(--outline); }
+  .not-due::before, .not-due::after { content: ''; flex: 1; height: 1px; background: var(--outline-variant); }
+  .tipcard.coral { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+  .new { outline: 2px dashed #ffcf7a; outline-offset: 3px; border-radius: 8px; }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>Invites &amp; account — UX mock</h1>
+  <button class="toggle" onclick="document.body.classList.toggle('dark')">Light / dark</button>
+</div>
+<p class="lede">
+  The invite-only rollout, PWA first, on top of the existing app (tokens and components from <code>pwa/src/index.css</code>).
+  <b>Everyone has one personal invite link</b> to drop into any chat, group chats included. No limit, no email needed up front.
+  <b>Dashed yellow outlines mark what's new.</b> Notes in yellow were open decisions.
+  Placeholder people: <b>Sam</b> is you, <b>Ben</b> is a friend whose email Sam doesn't know.
+</p>
+
+<!-- ═════════════════════════ A. INVITER ═════════════════════════ -->
+<section class="flow">
+  <h2>A · Sam invites Ben</h2>
+  <p>Account gets a permanent home at the foot of the rail (the ⋮ menu entry stays). Inviting is one button that opens the phone's own share menu.</p>
+  <div class="frames">
+
+    <!-- A1 Home with avatar -->
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="app">
+          <nav class="rail">
+            <div class="rail-entry"><div class="rail-indicator"></div><div class="tile active">🛒<div class="tile-shared">⇄</div></div><div class="badge"><span>5</span></div><div class="rail-name active">Groceries</div></div>
+            <div class="rail-entry"><div class="tile">🏠</div><div class="badge"><span>3</span></div><div class="rail-name">Home</div></div>
+            <div class="rail-entry"><div class="tile">💡</div><div class="rail-name">Ideas</div></div>
+            <div class="rail-add"><div class="tile">+</div></div>
+            <div class="grow"></div>
+            <div class="me new"><div class="avatar">S</div><div class="rail-name active">You</div></div>
+          </nav>
+          <main class="main">
+            <header class="header">
+              <div class="rail-toggle"><div class="tile">🛒</div></div>
+              <div class="header-text"><h1 class="header-name">Groceries</h1><div class="header-counts"><span class="dot"></span>5 open · shared</div></div>
+              <div class="icon-btn">⋮</div>
+            </header>
+            <div class="list">
+              <div class="row"><div class="check"><div class="circle"></div></div><div class="row-text">Oat milk</div></div>
+              <div class="row"><div class="check"><div class="circle"></div></div><div class="row-text">Lemons</div></div>
+              <div class="row"><div class="check"><div class="circle"></div></div><div class="row-text">Basil</div></div>
+              <div class="row"><div class="check"><div class="circle"></div></div><div class="row-text">Coffee beans</div></div>
+              <div class="row"><div class="check"><div class="circle"></div></div><div class="row-text">Parmesan</div></div>
+            </div>
+            <div class="composer"><div class="composer-input">Add a note…</div>
+              <div class="composer-tools"><div class="tool">🗓️</div><div class="tool">📷</div><div class="grow"></div><div class="tool">🎙</div><div class="send">↑</div></div></div>
+          </main>
+        </div><div class="home-ind"></div></div>
+      <div class="cap"><span class="n">1</span><b>You, in the rail.</b> Your initial at the foot of the rail opens Account. Slack and Discord put "you" in the same spot.</div>
+    </div>
+
+    <!-- A2 Account sheet -->
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="app"><nav class="rail"></nav><main class="main"></main></div>
+        <div class="scrim"><div class="sheet expanded"><div class="sheet-handle"><div class="sheet-grip"></div></div>
+          <div class="sheet-body">
+            <div class="me-head"><div class="avatar big">S</div><div class="who"><div class="email">sam@example.com</div><div class="state"><span class="ok-dot"></span>All changes synced</div></div></div>
+
+            <div class="card new">
+              <h3>Invite friends</h3>
+              <p>Naice Notes is invite-only for now. Share your invite link with friends, in a chat or a group.</p>
+              <button class="btn wide">↗&nbsp; Share invite link</button>
+            </div>
+
+            <div class="label">About</div>
+            <button class="menu-item">Privacy<span class="chev">↗</span></button>
+            <button class="menu-item">Impressum<span class="chev">↗</span></button>
+            <button class="menu-item">Send feedback<span class="chev">↗</span></button>
+
+            <div class="sheet-actions" style="margin-top:10px"><button class="btn text danger">Sign out</button></div>
+          </div></div></div>
+        <div class="home-ind"></div></div>
+      <div class="cap"><span class="n">2</span><b>Account, full height</b> (the existing sheet with the grip): you and your sync state, one invite button, then About.
+        No list of who you invited; the server keeps who invited whom for you, not for display. Delete account is further down (frame 12).</div>
+    </div>
+
+    <!-- A3 iOS share sheet -->
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="app"><nav class="rail"></nav><main class="main"></main></div>
+        <div class="scrim"><div class="ios-sheet">
+          <div class="ios-head"><div class="appicon">N</div><div><div class="t">Join me on Naice Notes</div><div class="u">naice-notes.com</div></div><div class="x">✕</div></div>
+          <div class="ios-apps">
+            <div class="ios-app"><div class="ic" style="background:#25d366">✆</div>WhatsApp</div>
+            <div class="ios-app"><div class="ic" style="background:#34c759">💬</div>Messages</div>
+            <div class="ios-app"><div class="ic" style="background:#2aabee">✈</div>Telegram</div>
+            <div class="ios-app"><div class="ic" style="background:#0a84ff">✉</div>Mail</div>
+          </div>
+          <div class="ios-actions">
+            <div>Copy <span>⧉</span></div>
+            <div>Add to Reading List <span>∞</span></div>
+          </div>
+        </div></div>
+        <div class="home-ind"></div></div>
+      <div class="cap"><span class="n">3</span><b>The phone's share menu</b> (<code>navigator.share</code>, Android has its own). It's your personal link, the same every time, so it can sit in a group chat and keep working.
+        On a desktop browser without a share menu, the link is copied and a snackbar says so.</div>
+    </div>
+
+    <!-- A4 WhatsApp -->
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="wa">
+          <div class="wa-bar"><span class="back">‹</span><div class="pic" style="background:#f0806a">🏕</div><div><div class="nm">Camping weekend</div><div class="st">Ben, Lena, Mia, You</div></div></div>
+          <div class="wa-chat">
+            <div class="bub in"><b style="color:#c0398b;font-size:13px">Ben</b><br>who's bringing what?? last time we had 3 gas stoves and no plates<div class="time">18:02</div></div>
+            <div class="bub out new">
+              <div class="preview"><div class="img"><div style="text-align:center"><div class="big">You're invited</div><div class="small">Naice Notes · the notes app you always wanted</div></div></div>
+                <div class="meta"><div class="t">You're invited to Naice Notes</div><div class="d">Lists you keep together. Invite only.</div><div class="h">naice-notes.com</div></div></div>
+              Let's do a list in Naice Notes 🙂<br><a>https://naice-notes.com/invite#k3F9xQ2mT8vR</a>
+              <div class="time">18:03 ✓✓</div>
+            </div>
+          </div>
+          <div class="wa-input"><div></div></div>
+        </div><div class="home-ind"></div></div>
+      <div class="cap"><span class="n">4</span><b>Into a group chat.</b> Everyone in the group can use the same link. The preview comes from a small static <code>/invite</code> page with its own preview image and text.
+        The code sits after the <code>#</code>, so it never reaches the server logs or the WhatsApp preview fetcher; the preview is the same for every link.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════════ B. INVITEE ═════════════════════════ -->
+<section class="flow">
+  <h2>B · Ben joins</h2>
+  <p>Ben taps the link, types his own email, gets the usual 6-digit code. The link is what lets the account be created. After that he signs in like everyone else, the link isn't needed again.</p>
+  <div class="frames">
+
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="shell">
+          <div class="logo">N</div>
+          <div class="inviter new" style="padding:8px 14px">✉️&nbsp; You've been invited</div>
+          <h1 class="hero new">The notes app you <em>always wanted.</em></h1>
+          <p class="hero-sub">Even if you didn't know it.</p>
+          <div class="card2">
+            <label>Your email<div class="field typed">ben@example.com</div></label>
+            <button class="btn wide">Send code</button>
+            <p class="hint" style="margin-top:10px">We send you a 6-digit code. Your address is only used to sign you in. <u>Privacy</u></p>
+          </div>
+          <div class="legal-links">Impressum · Privacy</div>
+        </div><div class="home-ind"></div></div>
+      <div class="cap"><span class="n">5</span><b>Invite page.</b> The landing page's headline and line under it, word for word in the same serif, with a "You've been invited" chip on top. The code step after it is the existing one.
+        No inviter name or address on the page: a link sitting in a group chat would show Sam's email to everyone who opens it, and they already know who sent it from the chat.</div>
+    </div>
+
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="shell">
+          <div class="logo">N</div>
+          <h1>This invite link doesn't work anymore</h1>
+          <p class="muted">Ask the friend who sent it for a new one.</p>
+          <div class="card2">
+            <h2>Already have an account?</h2>
+            <button class="btn outline wide">Sign in</button>
+          </div>
+          <div class="legal-links">Impressum · Privacy</div>
+        </div><div class="home-ind"></div></div>
+      <div class="cap"><span class="n">6</span><b>Switched-off link.</b> Links keep working; this shows only if you switched one off on the server (say it ended up on a public forum). The inviter's own link then changes. "Sign in" covers people opening an old link after joining.</div>
+    </div>
+
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="shell">
+          <div class="logo">N</div>
+          <h1>Naice Notes</h1>
+          <div class="card2">
+            <h2>Sign in</h2>
+            <label>Email<div class="field typed">stranger@example.com</div></label>
+            <button class="btn wide">Send code</button>
+            <p class="error new">Naice Notes is invite-only for now. If a friend uses it, ask them for an invite link.</p>
+          </div>
+          <div class="legal-links">Impressum · Privacy</div>
+        </div><div class="home-ind"></div></div>
+      <div class="cap"><span class="n">7</span><b>No link, no account.</b> The plain sign-in screen (from the landing page's "Sign in") refuses unknown addresses as today, with friendlier wording.</div>
+    </div>
+
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="app">
+          <nav class="rail">
+            <div class="rail-entry new"><div class="rail-indicator"></div><div class="tile active">🛒</div><div class="badge"><span>5</span></div><div class="rail-name active">Groceries</div></div>
+            <div class="rail-entry new"><div class="tile">🏠</div><div class="badge"><span>3</span></div><div class="rail-name">Household</div></div>
+            <div class="rail-add"><div class="tile">+</div></div>
+            <div class="grow"></div>
+            <div class="me"><div class="avatar">B</div><div class="rail-name active">You</div></div>
+          </nav>
+          <main class="main">
+            <header class="header">
+              <div class="rail-toggle"><div class="tile">🛒</div></div>
+              <div class="header-text"><h1 class="header-name">Groceries</h1><div class="header-counts"><span class="dot"></span>5 open</div></div>
+              <div class="icon-btn">⋮</div>
+            </header>
+            <div class="list">
+              <div class="row"><div class="check"><div class="circle"></div></div><div class="row-text">Hold 🎙 and say what you need</div></div>
+              <div class="row"><div class="check"><div class="circle"></div></div><div class="row-text">Tap 📷 on a recipe photo to add its ingredients</div></div>
+              <div class="row"><div class="check"><div class="circle"></div></div><div class="row-text">Oat milk</div></div>
+              <div class="row"><div class="check"><div class="circle"></div></div><div class="row-text">Bananas</div></div>
+              <div class="row"><div class="check"><div class="circle"></div></div><div class="row-text">Coffee beans</div></div>
+              <div class="row checked"><div class="check"><div class="tick">✓</div></div><div class="row-text">Tap the circle to tick something off</div></div>
+            </div>
+            <div class="tipcard coral new"><span>👋</span><span><b>Welcome to Naice Notes!</b> These two lists are examples, change or delete them. To keep the app on your home screen: Safari → Share → Add to Home Screen.</span></div>
+            <div class="composer" style="margin-top:0"><div class="composer-input">Add a note…</div>
+              <div class="composer-tools"><div class="tool">🗓️</div><div class="tool">📷</div><div class="grow"></div><div class="tool">🎙</div><div class="send">↑</div></div></div>
+          </main>
+        </div><div class="home-ind"></div></div>
+      <div class="cap"><span class="n">8</span><b>First open: example lists.</b> New accounts start with Groceries and Household instead of an empty screen. Some items are tips that teach the gestures and the AI features by doing; the rest are plain notes.
+        A one-time welcome card gives the Add to Home Screen tip.
+        On iPhone the home-screen app doesn't share Safari's storage, so Ben signs in there once more, which works without the link now.</div>
+    </div>
+
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="app">
+          <nav class="rail">
+            <div class="rail-entry"><div class="tile">🛒</div><div class="badge"><span>5</span></div><div class="rail-name">Groceries</div></div>
+            <div class="rail-entry"><div class="rail-indicator"></div><div class="tile active">🏠</div><div class="badge"><span>3</span></div><div class="rail-name active">Household</div></div>
+            <div class="rail-add"><div class="tile">+</div></div>
+            <div class="grow"></div>
+            <div class="me"><div class="avatar">B</div><div class="rail-name active">You</div></div>
+          </nav>
+          <main class="main">
+            <header class="header">
+              <div class="rail-toggle"><div class="tile">🏠</div></div>
+              <div class="header-text"><h1 class="header-name">Household</h1><div class="header-counts"><span class="dot"></span>3 open · <span style="color:var(--due);font-weight:700">1 due</span></div></div>
+              <div class="icon-btn">⋮</div>
+            </header>
+            <div class="list">
+              <div class="row"><div class="check"><div class="circle"></div></div><div class="row-text">Take out the bins</div></div>
+              <div class="row"><div class="check"><div class="circle"></div></div><div class="row-text">Fix the dripping tap</div></div>
+              <div class="row due new"><div class="check"><div class="circle"></div></div><div class="row-text">This note will reappear every 2 weeks. Press 🔁 to reset. Add repeats via 🗓️</div><span class="glyph">🔁</span></div>
+              <div class="not-due">NOT DUE YET</div>
+              <div class="row waiting new"><div class="check"><div class="circle"></div></div><div class="row-text">This note will become due in 2 days. Add a timer via 🗓️</div><span class="glyph">⏳</span></div>
+              <div class="row waiting new"><div class="check"><div class="circle"></div></div><div class="row-text">Water plants</div><span class="glyph">⏳</span></div>
+            </div>
+            <div class="composer"><div class="composer-input">Add a note…</div>
+              <div class="composer-tools"><div class="tool">🗓️</div><div class="tool">📷</div><div class="grow"></div><div class="tool">🎙</div><div class="send">↑</div></div></div>
+          </main>
+        </div><div class="home-ind"></div></div>
+      <div class="cap"><span class="n">9</span><b>Household</b> teaches dates by example. Due now: a note repeating every 2 weeks (🔁, tick it and it comes back; "Reset timer" sits behind 🔁).
+        Not due yet: a note due 2 days after sign-up and "Water plants", repeating weekly, first due in 4 days. A waiting note shows ⏳ even when it repeats.
+        Both lists are created on the server when the account is made, so they're there on every device and sync like any other list. English for now.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════════ C. SHARING ═════════════════════════ -->
+<section class="flow">
+  <h2>C · Later: sharing a list by link</h2>
+  <p>Not in the first release. The same "you don't know their email" problem applies to sharing a list, and the same links fix it: a list link invites to the app <i>and</i> opens that list. Kept here so the design is ready.</p>
+  <div class="frames">
+
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="app"><nav class="rail"></nav><main class="main"></main></div>
+        <div class="scrim"><div class="sheet"><div class="sheet-handle"><div class="sheet-grip"></div></div>
+          <div class="sheet-body">
+            <h2>Share "Groceries"</h2>
+            <p class="sub">Shared notes are better notes 🥰 Everyone in it can add, edit and tick off notes.</p>
+            <button class="btn wide new">↗&nbsp; Share a link</button>
+            <p class="hint" style="text-align:center">Careful: everyone with this link can open and edit this list, including friends who aren't on Naice Notes yet.</p>
+            <div class="or">or add by email</div>
+            <div class="inline-field"><div class="field">friend@example.com</div><button class="btn off">Add</button></div>
+            <div class="sheet-actions"><button class="btn text">Cancel</button></div>
+          </div></div></div>
+        <div class="home-ind"></div></div>
+      <div class="cap"><span class="n">10</span><b>Share sheet</b>, the existing one. "Share a link" comes first and opens the same share menu as frame 3; adding by email stays as it is for people already on the app.
+</div>
+    </div>
+
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="app">
+          <nav class="rail">
+            <div class="rail-entry"><div class="rail-indicator"></div><div class="tile active">📚</div><div class="rail-name active">Reading</div></div>
+            <div class="rail-add"><div class="tile">+</div></div>
+            <div class="grow"></div>
+            <div class="me"><div class="avatar">B</div><div class="rail-name active">You</div></div>
+          </nav>
+          <main class="main"></main>
+        </div>
+        <div class="scrim"><div class="sheet"><div class="sheet-handle"><div class="sheet-grip"></div></div>
+          <div class="sheet-body">
+            <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px"><div class="tile" style="width:48px;height:48px">🛒</div>
+              <div><h2 style="margin:0">Join "Groceries"?</h2><div class="sub" style="margin:2px 0 0">sam@example.com shared it with you</div></div></div>
+            <p class="sub">It appears in your sections. Everyone in it can add, edit and tick off notes, and sees your email address. You can leave any time.</p>
+            <div class="sheet-actions"><button class="btn text">Not now</button><button class="btn">Join</button></div>
+          </div></div></div>
+        <div class="home-ind"></div></div>
+      <div class="cap"><span class="n">11</span><b>Opening a list link.</b> Already signed in: a confirm sheet, then the list opens. Not on the app yet: frame 5 with "invited you to Groceries", and the list is there on first open.
+        Asking first matters: a link can be forwarded, and joining shows your email to everyone in the list.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════════ D. DELETE ═════════════════════════ -->
+<section class="flow">
+  <h2>D · Leaving: delete account</h2>
+  <p>Today deletion is "email me". With strangers in, it should be a button, and the Play Store will require one anyway.</p>
+  <div class="frames">
+
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="app"><nav class="rail"></nav><main class="main"></main></div>
+        <div class="scrim"><div class="sheet expanded"><div class="sheet-handle"><div class="sheet-grip"></div></div>
+          <div class="sheet-body">
+            <div style="margin-top:-60px"></div>
+            <div class="card"><h3>Invite friends</h3><p>Naice Notes is invite-only for now. Share your invite link with friends, in a chat or a group.</p><button class="btn wide">↗&nbsp; Share invite link</button></div>
+            <div class="label">About</div>
+            <button class="menu-item">Privacy<span class="chev">↗</span></button>
+            <button class="menu-item">Impressum<span class="chev">↗</span></button>
+            <button class="menu-item">Send feedback<span class="chev">↗</span></button>
+            <div class="sheet-actions" style="margin-top:10px"><button class="btn text danger">Sign out</button></div>
+            <button class="menu-item danger new" style="margin-top:18px;border-top:1px solid var(--surface-high)">Delete account…</button>
+            <p class="muted-small">Version 2026.11.29</p>
+          </div></div></div>
+        <div class="home-ind"></div></div>
+      <div class="cap"><span class="n">12</span><b>Account, scrolled to the end.</b> Delete account sits last and apart from Sign out, so neither is hit by mistake.</div>
+    </div>
+
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="app"><nav class="rail"></nav><main class="main"></main></div>
+        <div class="scrim"><div class="sheet expanded"><div class="sheet-handle"><div class="sheet-grip"></div></div>
+          <div class="sheet-body">
+            <h2>Delete your account?</h2>
+            <p class="sub">This can't be undone. It removes, from our server and this device:</p>
+            <ul class="bullets">
+              <li><span class="ic">🗒</span><span>Your 4 private sections and every note in them</span></li>
+              <li><span class="ic">🛒</span><span><b>"Groceries"</b>, which you share with 2 people. <b>It's deleted for them too.</b></span></li>
+              <li><span class="ic">🔗</span><span>Your place in "Holiday" (shared with you by anna@…). The list stays with Anna, notes you added stay in it.</span></li>
+              <li><span class="ic">✉️</span><span>Your email address, and your invite link stops working</span></li>
+            </ul>
+            <div class="label new">Type DELETE to confirm</div>
+            <div class="field typed" style="letter-spacing:.06em">DELETE</div>
+            <div class="sheet-actions"><button class="btn text">Cancel</button><button class="btn danger-fill">Delete account</button></div>
+          </div></div></div>
+        <div class="home-ind"></div></div>
+      <div class="cap"><span class="n">13</span><b>Confirm.</b> Spelled out from the real data, especially that owned shared lists disappear for the others (decided: a warning, no handover). Typing DELETE arms the button (any case, so iOS auto-capitalisation doesn't get in the way).
+</div>
+    </div>
+
+    <div class="frame">
+      <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="shell">
+          <div class="logo">N</div>
+          <h1>Naice Notes</h1>
+          <div class="card2 new" style="text-align:center">
+            <h2 style="margin-bottom:6px">Your account is deleted</h2>
+            <p class="muted">Everything is gone from our server and from this device. Thanks for trying Naice Notes.</p>
+          </div>
+          <p class="muted" style="font-size:13px">If you used the app on another device, its local copy goes the next time it opens.</p>
+          <div class="legal-links">Impressum · Privacy</div>
+        </div><div class="home-ind"></div></div>
+      <div class="cap"><span class="n">14</span><b>Done.</b> Signed out, local database wiped, back on the sign-in shell with a one-time message.
+        Coming back would need a new invite link.</div>
+    </div>
+  </div>
+</section>
+
+<div class="box">
+  <h2>How the link works</h2>
+  <ul>
+    <li><b>Make:</b> every account gets one personal link the first time it taps "Share invite link": a long random code. It works for any number of people and doesn't expire.</li>
+    <li><b>Open:</b> <code>naice-notes.com/invite#code</code>. The page reads the code after <code>#</code> (never sent to the server, so not in Cloudflare's logs). It shows no inviter: nothing about the link's owner leaves the server.</li>
+    <li><b>Sign up:</b> the app sends the code along with the email when requesting the 6-digit code. The existing sign-up gate then accepts a new address if it has a valid code (today it only checks a list of invited emails). When the account is created, the server records whose link it was (who invited whom), for you only.</li>
+    <li><b>After that:</b> normal sign-in with email and code. Email invites through sharing keep working as they do.</li>
+    <li><b>You:</b> see who invited whom and how many joined per link in the Supabase dashboard. If a link leaks (posted publicly), you switch it off there and its owner gets a new one. No admin screen.</li>
+    <li><b>New accounts</b> get the two example lists (frames 8–9), created on the server together with the personal space.</li>
+  </ul>
+</div>
+
+<div class="box">
+  <h2>Decided</h2>
+  <ul>
+    <li>One personal invite link per person, reusable, no limit, no expiry. Who invited whom is stored, not shown.</li>
+    <li>No display name; the invite page names no one.</li>
+    <li>Example lists Groceries and Household for every new account, in English for now.</li>
+    <li>List links later (section C). Delete account warns, no handover.</li>
+  </ul>
+  Before strangers come in: Brevo's tracking pixel in the sign-in code emails (docs/legal/README.md item 8), and the privacy policy on invite links and account deletion.
+</div>
+
+</body>
+</html>

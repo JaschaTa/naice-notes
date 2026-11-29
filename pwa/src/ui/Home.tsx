@@ -12,9 +12,11 @@ import { ItemList, type ItemActions } from './ItemList.tsx'
 import { Rail } from './Rail.tsx'
 import { ScanSheet } from './ScanSheet.tsx'
 import { ScheduleSheet } from './ScheduleSheet.tsx'
+import { AccountSheet, DeleteAccountSheet } from './AccountSheet.tsx'
+import { isInstalled, isIos } from '../platform.ts'
 import { ShareSheet, type SectionRole, type ShareStep } from './ShareSheet.tsx'
 import { ClearSheet, MoveSheet, SectionSheet } from './SectionSheets.tsx'
-import { ConfirmSheet, MenuSheet, Sheet } from './Sheet.tsx'
+import { ConfirmSheet, MenuSheet } from './Sheet.tsx'
 import { Snackbar, type SnackbarMessage } from './Snackbar.tsx'
 import { Tile } from './Tile.tsx'
 import { useLive } from './useLive.ts'
@@ -23,7 +25,7 @@ import { summarize, VoiceSheet } from './VoiceSheet.tsx'
 
 type Open =
   | { kind: 'sectionMenu' } | { kind: 'newSection' } | { kind: 'editSection' } | { kind: 'clear' } | { kind: 'deleteSection' }
-  | { kind: 'itemMenu'; item: Item } | { kind: 'timer'; item: Item } | { kind: 'move'; item: Item } | { kind: 'account' }
+  | { kind: 'itemMenu'; item: Item } | { kind: 'timer'; item: Item } | { kind: 'move'; item: Item } | { kind: 'account' } | { kind: 'deleteAccount' }
   | { kind: 'share'; step?: ShareStep } | { kind: 'scan'; file: File } | { kind: 'voice'; audio: Blob }
 
 /** How long a new note stays marked: the CSS flash (`.row.fresh`, 0.7s) plus a little slack. */
@@ -34,7 +36,14 @@ const pref = {
   set: (k: string, v: string | null) => (v == null ? localStorage.removeItem(`naice.${k}`) : localStorage.setItem(`naice.${k}`, v)),
 }
 
-export function Home({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
+export function Home({ session, isNew, onSignOut, onDeleted }: {
+  session: Session
+  /** Account made in the last day: shows the welcome card until it's dismissed. */
+  isNew: boolean
+  onSignOut: () => void
+  /** The server deleted the account; the app wipes and signs out. */
+  onDeleted: () => void
+}) {
   const { store, notes, engine } = session
   const now = useNow()
   const spaces = useLive(store, () => store.spaces(), [])
@@ -46,6 +55,8 @@ export function Home({ session, onSignOut }: { session: Session; onSignOut: () =
   const section = sections.find((s) => s.id === selected) ?? sections[0] ?? null
   const items = allItems.filter((i) => i.sectionId === section?.id).sort(bySortKey)
   const [collapsed, setCollapsed] = useState(() => pref.get('railCollapsed') === '1')
+  const welcomeKey = `welcomed.${session.userId}`
+  const [welcome, setWelcome] = useState(() => isNew && !pref.get(welcomeKey))
   const [open, setOpen] = useState<Open | null>(null)
   const [snack, setSnack] = useState<SnackbarMessage | null>(null)
   const [status, setStatus] = useState<SyncStatus>({ state: 'idle', lastSyncedAt: null })
@@ -118,6 +129,7 @@ export function Home({ session, onSignOut }: { session: Session; onSignOut: () =
   return (
     <div class="app">
       <Rail sections={sections} sharedIds={sharedIds} activeId={section?.id ?? null} counts={counts} collapsed={collapsed || sections.length === 0}
+        me={session.email} onAccount={() => setOpen({ kind: 'account' })}
         onSelect={select} onAdd={() => setOpen({ kind: 'newSection' })}
         onReorder={(id, to) => {
           const rest = sections.filter((s) => s.id !== id)
@@ -143,6 +155,14 @@ export function Home({ session, onSignOut }: { session: Session; onSignOut: () =
               <button class="icon-btn" aria-label="Section menu" onClick={() => setOpen({ kind: 'sectionMenu' })}><MoreVert size={22} /></button>
             </header>
             <ItemList items={items} now={now} actions={actions} fresh={fresh} />
+            {welcome && (
+              <aside class="welcome" aria-label="Welcome">
+                <span aria-hidden="true">👋</span>
+                <p><b>Welcome to Naice Notes!</b> These two lists are examples, change or delete them.
+                  {isIos() && !isInstalled() && ' To keep the app on your home screen: Safari → Share → Add to Home Screen, then sign in there once more.'}</p>
+                <button class="welcome-close" aria-label="Dismiss" onClick={() => { setWelcome(false); pref.set(welcomeKey, '1') }}>✕</button>
+              </aside>
+            )}
             <Composer key={section.id} section={section}
               onSubmit={(text, s) => void notes.addItem(section.id, text, s).then((it) => markFresh([it.id]))} onScan={pickPhoto}
               onVoice={(audio) => setOpen({ kind: 'voice', audio })} onVoiceError={(m) => toast(m)} />
@@ -204,17 +224,12 @@ export function Home({ session, onSignOut }: { session: Session; onSignOut: () =
           onMove={(id) => void notes.moveItemToSection(open.item.id, id)} />
       )}
       {open?.kind === 'account' && (
-        <Sheet onClose={close} label="Account">
-          <h2>Account</h2>
-          <p class="sub">{session.email}</p>
-          <p class="sub">{status.state === 'offline' ? 'Offline — changes are saved and will sync.' : status.state === 'syncing' ? 'Syncing…' : 'All changes synced.'}</p>
-          <p class="sub">Version {__APP_VERSION__}</p>
-          <div class="sheet-actions">
-            <button class="btn text danger" onClick={() => { close(); onSignOut() }}>Sign out</button>
-            <span class="grow" />
-            <button class="btn text" onClick={close}>Close</button>
-          </div>
-        </Sheet>
+        <AccountSheet session={session} status={status} onSignOut={onSignOut} onToast={toast} onClose={close}
+          onDelete={() => setOpen({ kind: 'deleteAccount' })} />
+      )}
+      {open?.kind === 'deleteAccount' && (
+        <DeleteAccountSheet session={session} sections={sections} roleOf={roleOf} onClose={close}
+          onDeleted={() => { close(); onDeleted() }} />
       )}
 
       {open?.kind === 'scan' && (

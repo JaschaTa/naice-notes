@@ -44,10 +44,11 @@ queries run as `supabase_read_only_user`, which can't see triggers through `info
 What's ours: `otp_length = 6`, Brevo SMTP, the two code templates, `email_sent = 30`, and `[auth.hook.before_user_created]` pointing at
 `public.hook_before_user_created`. Everything else is Supabase's default.
 
-**Advisors:** six "security definer function executable" warnings remain on purpose:
+**Advisors:** nine "security definer function executable" warnings remain on purpose:
 `create_shared_space`, `invite_to_space`, `share_section`, `unshare_section`, `leave_space`,
-`space_people` are callable by signed-in users because that is their job; each checks the caller
-itself. "Leaked password protection" doesn't apply — sign-in is by emailed code only. RLS helpers live in the `private` schema so they aren't exposed as RPCs.
+`space_people`, `my_invite_link` are callable by signed-in users because that is their job; each checks
+the caller itself. `invite_link_valid` and `redeem_invite_link` are callable without a session too:
+the invite page runs before sign-up, and a valid link code is the permission. "Leaked password protection" doesn't apply — sign-in is by emailed code only. RLS helpers live in the `private` schema so they aren't exposed as RPCs.
 
 ## One-time project setup (done 2026-11-11)
 
@@ -91,6 +92,46 @@ npx supabase functions deploy send-invite --remote="$SUPABASE_PROJECT_REF" --use
 ```
 
 Without the secrets the function answers 502 and the apps carry on (the share still worked).
+
+## Invite links
+
+Every account has one personal link, `https://naice-notes.com/invite#<code>`, reusable (group chats), no
+limit, no expiry. `my_invite_link()` returns the caller's code and makes one on first use. The invite
+page checks it with `invite_link_valid(code)` and, once the newcomer has typed an email, calls
+`redeem_invite_link(code, email)` before asking for the sign-in code. Both work without a session.
+Redeeming adds an account-only row to `space_invites` (`space_id` null, `invited_by` = link owner,
+`via_link`), so the sign-up hook and `handle_new_user` gate and accept exactly as for email invites.
+For an address that already has an account it does nothing and returns the same as for a new one; an
+open invite already in place stays with whoever made it. The code sits after the
+`#`, so it never reaches Cloudflare or a link-preview fetcher.
+
+Who invited whom, never shown in the app:
+
+```sql
+select i.email, u.email as invited_by, i.accepted_at from public.space_invites i
+left join auth.users u on u.id = i.invited_by where i.via_link is not null order by i.created_at desc;
+```
+
+A leaked link (posted publicly): `update public.invite_links set disabled_at = now() where code = '…';`
+This also removes the invites it let in that weren't used yet. The owner's next "Share invite link"
+makes a new one; the old one shows "doesn't work anymore".
+
+New accounts also get two example lists, Groceries and Household, written by `handle_new_user` in the
+new personal space (keys `a0…`, brand coral, one note due in 2 days, two repeating). They sync like
+any other list.
+
+## Delete account (Edge Function `delete-account`)
+
+`functions/delete-account/index.ts` deletes the caller's auth user; the body must be
+`{"confirm": "DELETE"}`. The database does the rest: spaces the user created (personal and the shared
+ones they own) go with their sections and notes, memberships and the invite link go, notes they added
+to other people's lists stay without author, and a trigger removes invites by their email address.
+Members of a deleted shared space drop it on their next pull. Uses `SUPABASE_SERVICE_ROLE_KEY`, which
+Edge Functions get automatically; no secret to set.
+
+```bash
+npx supabase functions deploy delete-account --remote="$SUPABASE_PROJECT_REF" --use-api
+```
 
 ## Recipe scan (Edge Function `scan-recipe`)
 

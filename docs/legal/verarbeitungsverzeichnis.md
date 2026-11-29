@@ -47,8 +47,9 @@ Informationsfreiheit.
 - **Daten:** E-Mail-Adresse, Nutzer-ID, Zeitpunkte von Registrierung und Anmeldung, IP-Adresse,
   Anmeldecode (kurzlebig), Sitzungstoken
 - **Empfänger:** Supabase; Brevo für den Versand des Codes
-- **Löschung:** bei Löschung des Kontos (auf Anfrage per E-Mail, innerhalb von 30 Tagen);
-  technische Protokolle nach wenigen Tagen
+- **Löschung:** bei Löschung des Kontos (in der App sofort über die Edge Function
+  `delete-account`, oder auf Anfrage per E-Mail innerhalb von 30 Tagen); technische Protokolle nach
+  wenigen Tagen
 
 ### 3. Notizen und Synchronisierung
 
@@ -72,8 +73,21 @@ Informationsfreiheit.
 - **Daten:** E-Mail-Adresse der eingeladenen Person, einladende Person, Liste, Zeitpunkt;
   Mitglieder sehen den Inhalt der Liste und die E-Mail-Adressen der anderen Mitglieder
 - **Empfänger:** Supabase; Brevo für die Einladungs-E-Mail; die anderen Mitglieder
-- **Löschung:** Einladung bis zur Annahme oder bis die Liste nicht mehr geteilt bzw. gelöscht
-  wird; Löschung auf Widerspruch der eingeladenen Person
+- **Löschung:** offene Einladung bis zur Annahme oder bis die Liste nicht mehr geteilt bzw.
+  gelöscht wird; angenommene Einladung bis zur Löschung des Kontos; Löschung auf Widerspruch der
+  eingeladenen Person
+
+### 4a. Einladungslinks
+
+- **Zweck:** Zugang auf Einladung ohne bekannte E-Mail-Adresse (Link in Chats und Gruppenchats);
+  Kontrolle des Starts auf Einladung (öffentlich gewordene Links abschalten)
+- **Rechtsgrundlage:** Art. 6 Abs. 1 lit. f DSGVO (Beschränkung auf Eingeladene, Missbrauchsschutz)
+- **Betroffene:** Nutzer (Inhaber des Links), über den Link eingeladene Personen
+- **Daten:** Link-Code je Konto (Zufallswert, ohne Personenbezug im Link), E-Mail-Adresse der
+  eingeladenen Person, wessen Link verwendet wurde, Zeitpunkte; wird in der App nicht angezeigt
+- **Empfänger:** Supabase
+- **Löschung:** offene Einladung bei Abschalten des Links; angenommene Einladung und Link bei
+  Löschung des jeweiligen Kontos
 
 ### 5. Rezept-Scan (KI)
 
@@ -111,3 +125,4 @@ Informationsfreiheit.
 |---|---|
 | 27.11.2026 | Verzeichnis angelegt |
 | {{date}} | E-Mail-Versand von Gmail auf Brevo umgestellt |
+| 29.11.2026 | Einladungslinks (4a), Kontolöschung in der App, Speicherdauer angenommener Einladungen |

@@ -1,6 +1,7 @@
 // Everything that lives for as long as someone is signed in: their local store, the sync engine,
 // and the triggers that keep it running.
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { SupabaseAccount, type AccountRemote } from './account.ts'
 import { Notes } from './notes.ts'
 import { SupabaseRemote } from './remote.ts'
 import { SupabaseScan, type ScanRemote } from './scan.ts'
@@ -21,6 +22,7 @@ export interface Session {
   sharing: Sharing
   scan: ScanRemote
   voice: VoiceRemote
+  account: AccountRemote
   close(): void
 }
 
@@ -39,6 +41,7 @@ export async function startSession(sb: SupabaseClient, userId: string, email: st
   const sharing = new Sharing(new SupabaseSharing(sb), store, engine)
   const scan = new SupabaseScan(sb)
   const voice = new SupabaseVoice(sb)
+  const account = new SupabaseAccount(sb)
 
   // Realtime only says "something changed"; the pull decides what. Applying payloads directly
   // would be a second code path that could disagree with the first.
@@ -54,7 +57,7 @@ export async function startSession(sb: SupabaseClient, userId: string, email: st
   now()
 
   return {
-    userId, email, store, engine, notes, sharing, scan, voice,
+    userId, email, store, engine, notes, sharing, scan, voice, account,
     close() {
       clearTimeout(debounce)
       clearInterval(timer)

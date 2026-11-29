@@ -98,11 +98,15 @@ const i1 = await uuid()
 await as(A, `insert into public.items (id, section_id, text, sort_key, created_at, rev)
              values ($1,$2,'Milk','a0',$3, 1)`, [i1, sH, now])
 
-const bSections = (await as(B, `select name from public.sections order by name`)).rows.map((r) => r.name)
+// Every account starts with its own example lists; these checks look past them.
+const notOwn = `space_id not in (select id from public.spaces where kind = 'personal' and created_by = auth.uid())`
+const bSections = (await as(B, `select name from public.sections where ${notOwn} order by name`)).rows.map((r) => r.name)
 ok(bSections.join() === 'Groceries,Household', 'partner sees shared sections, not A\'s private one')
-ok((await as(B, `select text from public.items`)).rows[0]?.text === 'Milk', 'partner sees shared items')
-ok((await as(C, `select * from public.sections`)).rows.length === 0, 'outsider sees no sections')
-ok((await as(C, `select * from public.items`)).rows.length === 0, 'outsider sees no items')
+ok((await as(B, `select text from public.items where section_id = $1`, [sH])).rows[0]?.text === 'Milk', 'partner sees shared items')
+ok((await as(C, `select * from public.sections where ${notOwn}`)).rows.length === 0, 'outsider sees no sections')
+ok((await as(C, `select * from public.items where private.section_space(section_id) not in
+                 (select id from public.spaces where kind = 'personal' and created_by = auth.uid())`)).rows.length === 0,
+  'outsider sees no items')
 await fails(null, `select * from public.items`, [], 'anon cannot read items')
 await fails(C, `insert into public.items (id, section_id, text, sort_key, created_at) values ($1,$2,'x','a',0)`,
   [await uuid(), sH], 'outsider cannot insert into household section')
@@ -249,6 +253,105 @@ await db.query(`select public.purge_tombstones()`)
 ok(!(await one(`select 1 as x from public.items where id=$1`, [i1])), 'old tombstone purged')
 ok(Number((await as(A, `select min_rev from public.sync_horizon`)).rows[0].min_rev) === Number(purgedRev),
   'horizon raised to the purged rev')
+
+// ── Invite links ──
+await fails(null, `select public.my_invite_link()`, [], 'anon has no invite link')
+const linkA = (await as(A, `select public.my_invite_link() as c`)).rows[0].c
+ok(/^[A-Za-z0-9_-]{22}$/.test(linkA), `invite code is 22 url-safe chars (got ${linkA})`)
+ok((await as(A, `select public.my_invite_link() as c`)).rows[0].c === linkA, 'the link stays the same on every call')
+ok((await as(B, `select public.my_invite_link() as c`)).rows[0].c !== linkA, 'each person has their own link')
+await fails(A, `select * from public.invite_links`, [], 'invite_links is not readable by its owner')
+await fails(null, `select * from public.invite_links`, [], 'nor by anon')
+ok((await as(null, `select public.invite_link_valid($1) as v`, [linkA])).rows[0].v === true, 'anon can check a valid code')
+ok((await as(null, `select public.invite_link_valid('nope-nope-nope-nope-nope') as v`)).rows[0].v === false, 'and an invalid one')
+
+await fails(null, `select public.redeem_invite_link('nope-nope-nope-nope-nope', 'e@example.com')`, [], 'a wrong code redeems nothing')
+await fails(null, `select public.redeem_invite_link($1, 'not an email')`, [linkA], 'redeem needs a real email')
+ok((await hook('e@example.com')).error, 'unredeemed email still refused')
+await as(null, `select public.redeem_invite_link($1, ' E@Example.com ')`, [linkA])
+ok(Object.keys(await hook('e@example.com')).length === 0, 'a redeemed link admits that email')
+await as(null, `select public.redeem_invite_link($1, 'f@example.com')`, [linkA])
+ok(Object.keys(await hook('f@example.com')).length === 0, 'the same link works for a second person')
+const viaA = await one(`select invited_by, via_link is not null as v from public.space_invites where email = 'e@example.com'`)
+ok(viaA.invited_by === A && viaA.v, 'who invited whom is recorded')
+
+const invitesBefore = Number((await one(`select count(*) as n from public.space_invites`)).n)
+await as(null, `select public.redeem_invite_link($1, 'B@example.com')`, [linkA])
+ok(Number((await one(`select count(*) as n from public.space_invites`)).n) === invitesBefore,
+  'redeeming for an existing account changes nothing (and says nothing)')
+
+// ── Example lists for a new account ──
+const E = await createUser('e@example.com')
+ok((await one(`select accepted_at from public.space_invites where email = 'e@example.com'`)).accepted_at,
+  'link invite marked accepted on sign-up')
+const eSections = (await as(E, `select name, emoji, sort_key, color from public.sections order by sort_key`)).rows
+ok(eSections.map((r) => `${r.emoji} ${r.name} ${r.sort_key}`).join() === '🛒 Groceries a0,🏠 Household a1',
+  `new account gets Groceries and Household (got ${eSections.map((r) => r.name)})`)
+ok(eSections.every((r) => r.color === -1015702), 'example lists use the brand coral')
+const eItems = (await as(E, `select s.name as list, i.text, i.is_checked, i.sort_key, i.due_at, i.repeat_weeks, i.created_by
+                             from public.items i join public.sections s on s.id = i.section_id order by s.sort_key, i.sort_key`)).rows
+ok(eItems.length === 11, `11 example notes (got ${eItems.length})`)
+ok(eItems.every((r) => r.created_by === E), 'example notes belong to the new account')
+const byText = (t) => eItems.find((r) => r.text.startsWith(t))
+ok(byText('Tap the circle').is_checked && !byText('Oat milk').is_checked, 'one ticked example')
+const dayMs = 86400000, tNow = Date.now()
+const rep = byText('This note will reappear'), soon = byText('This note will become due'), plants = byText('Water plants')
+ok(rep.repeat_weeks === 2 && Number(rep.due_at) <= tNow + 1000, 'repeat example is due now, every 2 weeks')
+ok(soon.repeat_weeks === null && Math.abs(Number(soon.due_at) - (tNow + 2 * dayMs)) < 60000, 'due example is due in 2 days')
+ok(plants.repeat_weeks === 1 && Math.abs(Number(plants.due_at) - (tNow + 4 * dayMs)) < 60000, 'plants repeat weekly, first in 4 days')
+const keysOk = ['Groceries', 'Household'].every((l) => {
+  const k = eItems.filter((r) => r.list === l).map((r) => r.sort_key)
+  return k.join() === [...k].sort().join() && new Set(k).size === k.length
+})
+ok(keysOk, 'example keys are unique and in display order')
+ok((await as(A, `select 1 from public.sections where space_id = (select id from public.spaces where kind = 'personal' and created_by = $1)`, [E])).rows.length === 0,
+  'nobody else sees the new account\'s examples')
+
+const linkB = (await as(B, `select public.my_invite_link() as c`)).rows[0].c
+await as(null, `select public.redeem_invite_link($1, 'f@example.com')`, [linkB])
+ok((await one(`select invited_by from public.space_invites where email = 'f@example.com'`)).invited_by === A,
+  'another link cannot take over an open invite')
+await fails(B, `select public.handle_deleted_user()`, [], 'trigger functions are not callable')
+await fails(null, `select public.handle_disabled_invite_link()`, [], 'not by anon either')
+
+// ── Switching a link off ──
+await db.query(`update public.invite_links set disabled_at = now() where code = $1`, [linkA])
+ok((await hook('f@example.com')).error, 'switching a link off withdraws its unused invites')
+ok((await as(null, `select public.invite_link_valid($1) as v`, [linkA])).rows[0].v === false, 'a switched-off link is invalid')
+await fails(null, `select public.redeem_invite_link($1, 'g@example.com')`, [linkA], 'and redeems nothing')
+const linkA2 = (await as(A, `select public.my_invite_link() as c`)).rows[0].c
+ok(linkA2 !== linkA && (await as(null, `select public.invite_link_valid($1) as v`, [linkA2])).rows[0].v, 'the owner gets a new link')
+
+// ── Deleting an account ──
+const sE = await uuid()
+await as(E, `insert into public.sections (id, space_id, name, color, sort_key, created_at)
+             values ($1, (select id from public.spaces where kind = 'personal'), 'Trip', -1, 'b0', 0)`, [sE])
+const GE = (await as(E, `select public.share_section($1, 'b@example.com') as s`, [sE])).rows[0].s
+await as(E, `select public.share_section($1, 'h@example.com')`, [sE])  // open invite to a stranger
+const bItemInA = await uuid()
+await as(E, `insert into public.items (id, section_id, text, sort_key, created_at) values ($1, $2, 'From E', 'a0', 0)`, [bItemInA, sE])
+// E is a member of A's shared section too.
+const sAE = await uuid()
+await as(A, `insert into public.sections (id, space_id, name, color, sort_key, created_at) values ($1,$2,'Party',-1,'c1',0)`, [sAE, aPersonal])
+const GAE = (await as(A, `select public.share_section($1, 'e@example.com') as s`, [sAE])).rows[0].s
+const eNote = await uuid()
+await as(E, `insert into public.items (id, section_id, text, sort_key, created_at) values ($1, $2, 'Cake', 'a0', 0)`, [eNote, sAE])
+await as(E, `update public.items set created_by = null where id = $1`, [eNote])
+ok((await one(`select created_by from public.items where id = $1`, [eNote])).created_by === E, 'a client still cannot clear authorship')
+
+await db.query(`delete from auth.users where id = $1`, [E])
+ok(!(await one(`select 1 as x from public.spaces where id = $1`, [GE])), 'a deleted account\'s shared space is gone')
+ok((await as(B, `select 1 from public.sections where id = $1`, [sE])).rows.length === 0, 'for its members too')
+ok(!(await one(`select 1 as x from public.spaces where created_by = $1`, [E])), 'and so is its personal space')
+ok(!(await one(`select 1 as x from public.space_invites where email in ('e@example.com', 'h@example.com')`)),
+  'invites to and from its lists, and its own invite row, are gone')
+ok((await one(`select 1 as x from public.spaces where id = $1`, [GAE])), 'a list someone else shared with it stays')
+const cake = await one(`select created_by from public.items where id = $1`, [eNote])
+ok(cake && cake.created_by === null, 'notes it added there stay, without author')
+ok(!(await one(`select 1 as x from public.space_members where user_id = $1`, [E])), 'its memberships are gone')
+ok((await hook('e@example.com')).error, 'coming back needs a new invite')
+await as(null, `select public.redeem_invite_link($1, 'e@example.com')`, [linkA2])
+ok(Object.keys(await hook('e@example.com')).length === 0, 'and a link works for that again')
 
 console.log(`${passes} passed, ${failures} failed`)
 process.exit(failures ? 1 : 0)

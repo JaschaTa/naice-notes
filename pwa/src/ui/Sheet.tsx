@@ -18,11 +18,13 @@ const SETTLE_MS = 200
  * the body below it scrolls, so a scroll can't be mistaken for a dismiss. Touch events, not
  * pointer events, for the reason in useRowGestures.ts.
  */
-export function Sheet({ onClose, children, label, scrimCloses = true }: {
+export function Sheet({ onClose, children, label, scrimCloses = true, full = false }: {
   onClose: () => void; children: ComponentChildren; label?: string; scrimCloses?: boolean
+  /** Open at full height (a page rather than a dialog); the grip still collapses it. */
+  full?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(full)
   /** The drag in progress; `v` is the speed of the latest movement (px/ms, + is down), for flicks. */
   const drag = useRef<{ y0: number; h0: number; dy: number; lastY: number; lastT: number; v: number } | null>(null)
 

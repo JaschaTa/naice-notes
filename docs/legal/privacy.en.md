@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 27 November 2026
+Last updated: 29 November 2026
 
 This policy explains what happens to your data when you visit naice-notes.com and when you use the
 Naice Notes web app. A German version is available; if the two differ, the German version prevails.
@@ -13,7 +13,7 @@ Naice Notes web app. A German version is available; if the two differ, the Germa
 - When you scan a recipe, the photo goes to an AI model and back. It isn't stored and isn't used for
   training.
 - If you share a list, the people you share it with see its content and your email address.
-- You can ask me at any time to see, export or delete your data.
+- You can delete your account in the app at any time, and ask me to see, export or delete your data.
 
 ## 1. Who is responsible
 
@@ -60,7 +60,7 @@ session and the local copy of your notes from the device.
 Naice Notes has no passwords. You enter your email address and type the six digit code I send you.
 To do this I process your email address, the time of sign up and sign in, and the IP address used
 for the request (to protect against abuse). Only addresses that have been invited can create an
-account.
+account: by someone sharing a list with them, or through a personal invite link (section 6).
 
 - **Legal basis:** Art. 6(1)(b) GDPR (providing the app you signed up for) and, for the IP address,
   Art. 6(1)(f) GDPR (protection against abuse).
@@ -102,7 +102,17 @@ interest is enabling the person who invited you to share a list with you. If you
 nothing else happens. You can object at any time by writing to {{email}}, and I will delete your
 address.
 
-**Storage:** an invitation is kept until it is accepted or until the list is unshared or deleted.
+**Invite links:** every account has a personal invite link that its owner can send to anyone, for
+example in a group chat. Whoever opens it can create an account with their own email address. The
+link itself contains no personal data, and the page it opens doesn't show who sent it. When someone
+signs up through a link, I store whose link it was. I use this only to keep the invite only start
+under control, for example to switch off a link that was posted publicly; it is never shown in the
+app. Legal basis is Art. 6(1)(f) GDPR; the legitimate interest is keeping Naice Notes invite only and
+protecting it against abuse.
+
+**Storage:** an open invitation is kept until it is accepted, until the list is unshared or deleted,
+or until the invite link it came through is switched off. Once you have signed up, the invitation is
+kept as the record of who invited you, until your account is deleted.
 
 ## 7. Recipe scan (AI)
 
@@ -134,8 +144,9 @@ before they are added. The AI doesn't make any decisions about you (Art. 22 GDPR
 - Logs at Cloudflare and Supabase: a few days at most, see sections 2 and 5.
 - Data I am legally required to keep: as long as the law requires.
 
-To delete your account, write to {{email}} from the address you use to sign in. I will delete your
-account and your notes within 30 days. Lists you shared with others are deleted as well, also for
+To delete your account, open Account in the app and choose Delete account. Your account and your
+notes are deleted from the server at once, and from the device you use. You can also write to
+{{email}} from the address you use to sign in; then I delete them within 30 days. Lists you shared with others are deleted as well, also for
 the other members. If you are a member of someone else's list, that list stays with its owner.
 
 ## 9. Your rights

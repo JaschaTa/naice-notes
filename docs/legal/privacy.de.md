@@ -1,6 +1,6 @@
 # Datenschutzerklärung
 
-Stand: 27. November 2026
+Stand: 29. November 2026
 
 Diese Erklärung beschreibt, was mit deinen Daten passiert, wenn du naice-notes.com besuchst und die
 Web-App Naice Notes nutzt. Es gibt sie auch auf Englisch; bei Abweichungen gilt die deutsche Fassung.
@@ -15,7 +15,8 @@ Web-App Naice Notes nutzt. Es gibt sie auch auf Englisch; bei Abweichungen gilt 
 - Wenn du ein Rezept scannst, geht das Foto an ein KI-Modell und zurück. Es wird nicht gespeichert
   und nicht zum Training verwendet.
 - Wenn du eine Liste teilst, sehen die Mitglieder ihren Inhalt und deine E-Mail-Adresse.
-- Du kannst jederzeit Auskunft, eine Kopie oder die Löschung deiner Daten verlangen.
+- Du kannst dein Konto jederzeit in der App löschen und jederzeit Auskunft, eine Kopie oder die
+  Löschung deiner Daten verlangen.
 
 ## 1. Verantwortlicher
 
@@ -63,7 +64,8 @@ Werbung. Beim Abmelden werden die Sitzung und die lokale Kopie deiner Notizen vo
 Naice Notes hat keine Passwörter. Du gibst deine E-Mail-Adresse ein und tippst den sechsstelligen
 Code ein, den ich dir schicke. Dafür verarbeite ich deine E-Mail-Adresse, den Zeitpunkt der
 Registrierung und der Anmeldungen sowie die IP-Adresse der Anfrage (zum Schutz vor Missbrauch).
-Ein Konto anlegen können nur eingeladene Adressen.
+Ein Konto anlegen können nur eingeladene Adressen: weil jemand eine Liste mit ihnen geteilt hat,
+oder über einen persönlichen Einladungslink (Abschnitt 6).
 
 - **Rechtsgrundlage:** Art. 6 Abs. 1 lit. b DSGVO (Bereitstellung der App, für die du dich
   angemeldet hast), für die IP-Adresse Art. 6 Abs. 1 lit. f DSGVO (Schutz vor Missbrauch).
@@ -107,8 +109,19 @@ der einladenden Person das Teilen einer Liste mit dir zu ermöglichen. Meldest d
 passiert nichts weiter. Du kannst jederzeit unter {{email}} widersprechen, dann lösche ich deine
 Adresse.
 
-**Speicherdauer:** Eine Einladung wird gespeichert, bis sie angenommen wird oder die Liste nicht
-mehr geteilt bzw. gelöscht wird.
+**Einladungslinks:** Jedes Konto hat einen persönlichen Einladungslink, den sein Inhaber an
+beliebige Personen schicken kann, zum Beispiel in einem Gruppenchat. Wer ihn öffnet, kann mit der
+eigenen E-Mail-Adresse ein Konto anlegen. Der Link selbst enthält keine personenbezogenen Daten,
+und die Seite, die er öffnet, zeigt nicht, wer ihn geschickt hat. Meldet sich jemand über einen Link
+an, speichere ich, wessen Link es war. Das nutze ich nur, um den Start auf Einladung unter
+Kontrolle zu halten, etwa um einen öffentlich geposteten Link abzuschalten; in der App wird es nie
+angezeigt. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; das berechtigte Interesse liegt darin,
+Naice Notes auf Einladung zu beschränken und vor Missbrauch zu schützen.
+
+**Speicherdauer:** Eine offene Einladung wird gespeichert, bis sie angenommen wird, die Liste nicht
+mehr geteilt bzw. gelöscht wird oder der Einladungslink, über den sie kam, abgeschaltet wird. Nach
+deiner Anmeldung bleibt die Einladung als Nachweis, wer dich eingeladen hat, bis dein Konto
+gelöscht wird.
 
 ## 7. Rezept-Scan (KI)
 
@@ -142,8 +155,10 @@ du sie, bevor sie hinzugefügt werden. Die KI trifft keine Entscheidungen über 
 - Protokolle bei Cloudflare und Supabase: höchstens wenige Tage, siehe Abschnitte 2 und 5.
 - Daten, die ich gesetzlich aufbewahren muss: so lange, wie das Gesetz es verlangt.
 
-Um dein Konto zu löschen, schreib an {{email}}, und zwar von der Adresse, mit der du dich anmeldest.
-Ich lösche dein Konto und deine Notizen innerhalb von 30 Tagen. Listen, die du mit anderen geteilt
+Um dein Konto zu löschen, öffne in der App „Account“ und wähle „Delete account“. Dein Konto und
+deine Notizen werden sofort vom Server gelöscht, und von dem Gerät, das du dabei nutzt. Du kannst
+auch an {{email}} schreiben, und zwar von der Adresse, mit der du dich anmeldest; dann lösche ich
+sie innerhalb von 30 Tagen. Listen, die du mit anderen geteilt
 hast, werden ebenfalls gelöscht, auch für die anderen Mitglieder. Bist du Mitglied in der Liste
 einer anderen Person, bleibt diese Liste bei ihr erhalten.
 

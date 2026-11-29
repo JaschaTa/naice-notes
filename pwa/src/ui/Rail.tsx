@@ -4,7 +4,7 @@ import { Tile } from './Tile.tsx'
 import { useRowGestures } from './useRowGestures.ts'
 
 /** A quiet sidebar in the app's own neutrals, set off from the list by a hairline like the header's. */
-export function Rail({ sections, sharedIds, activeId, counts, collapsed, onSelect, onAdd, onReorder }: {
+export function Rail({ sections, sharedIds, activeId, counts, collapsed, me, onSelect, onAdd, onReorder, onAccount }: {
   sections: Section[]
   /** Sections someone else can see too; their tiles carry a marker. */
   sharedIds: Set<string>
@@ -14,6 +14,9 @@ export function Rail({ sections, sharedIds, activeId, counts, collapsed, onSelec
   onSelect: (id: string) => void
   onAdd: () => void
   onReorder: (id: string, to: number) => void
+  /** The signed-in email; its first letter marks the Account button at the foot of the rail. */
+  me: string
+  onAccount: () => void
 }) {
   const { bind, drag, offsetFor } = useRowGestures({
     ids: sections.map((s) => s.id),
@@ -44,6 +47,15 @@ export function Rail({ sections, sharedIds, activeId, counts, collapsed, onSelec
       <div class="rail-add">
         <button class="tile" onClick={onAdd} aria-label="New section">+</button>
       </div>
+      <button class="rail-me" onClick={onAccount} aria-label="Account">
+        <span class="avatar" aria-hidden="true">{initial(me)}</span>
+        <span class="rail-name active">You</span>
+      </button>
     </nav>
   )
+}
+
+/** First letter of the address, as people see themselves in Slack or Discord. */
+export function initial(email: string): string {
+  return (Array.from(email.trim())[0] ?? '?').toUpperCase()
 }

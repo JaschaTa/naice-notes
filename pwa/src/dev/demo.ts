@@ -49,7 +49,12 @@ export async function startDemoSession(): Promise<Session> {
       return ['250 g Spaghetti', '2 Knoblauchzehen', '400 g gehackte Tomaten', '1 EL Olivenöl', 'Basilikum', 'Parmesan']
     },
   }
-  return { userId: 'demo', email: 'demo@example.com', store, engine, notes, sharing, scan, voice: demoVoice, close: () => store.close() }
+  // Stands in for my_invite_link and delete-account: a fixed code, and deleting is refused.
+  const account = {
+    inviteCode: async () => 'demoDemoDemoDemoDemo00',
+    deleteAccount: async (): Promise<never> => { throw new Error('Deleting isn\'t available in the demo.') },
+  }
+  return { userId: 'demo', email: 'demo@example.com', store, engine, notes, sharing, scan, voice: demoVoice, account, close: () => store.close() }
 }
 
 /**

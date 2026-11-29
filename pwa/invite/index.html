@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>You're invited · Naice Notes</title>
+<!-- Invite links are personal: keep them out of search. The preview below is the same for every
+     link, because the code sits after the # and never reaches a link-preview fetcher. -->
+<meta name="robots" content="noindex" />
+<meta name="description" content="Lists you keep together. Invite only." />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Naice Notes" />
+<meta property="og:title" content="You're invited to Naice Notes" />
+<meta property="og:description" content="The notes app you always wanted. Lists you keep together. Invite only." />
+<meta property="og:image" content="https://naice-notes.com/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="theme-color" content="#ffffff" />
+<link rel="icon" type="image/png" href="/favicon.png" />
+<script>
+  // Hand the code to the app's sign-in screen. replace(): Back shouldn't land here again.
+  location.replace('/app/' + (location.hash.length > 1 ? '#invite=' + encodeURIComponent(location.hash.slice(1)) : ''))
+</script>
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; text-align: center; padding: 64px 24px">
+  <p>Opening your invite…</p>
+  <noscript><p><a href="/app/">Open Naice Notes</a></p></noscript>
+</body>
+</html>
