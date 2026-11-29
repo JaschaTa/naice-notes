@@ -29,3 +29,7 @@ in Android 1.6.0 on 2026-11-28.
   Delete account… stays red, apart at the very end.
 - **Account closes with one swipe down**: a sheet that opens at full height closes on the first
   drag down instead of collapsing first (`pwa/src/ui/Sheet.tsx`).
+- **Drag a sheet from anywhere, not just the grip** (PWA 1.9.1): down while the body is scrolled to
+  the top, up while the sheet isn't at full height; otherwise the body scrolls. Sideways moves and
+  touches that start in a field are left alone; a drag past 8 px doesn't also click. `GripSheet`
+  takes the drag on its grip only, so it needs the same with nested scroll.

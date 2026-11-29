@@ -1,30 +1,36 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-/** Drag on the grip: this far down (of the sheet's height), or a flick, closes or collapses it. */
+/** A drag this far down (of the sheet's height), or a flick, closes or collapses it. */
 const CLOSE_FRACTION = 0.25
 const EXPAND_PX = 60
 const FLICK_PX_PER_MS = 0.5
 const SETTLE_MS = 200
+/** Less travel than this on the body was a tap: its click still goes through. */
+const TAP_SLOP_PX = 8
 
 /**
  * A bottom sheet — the iOS-native stand-in for Android's dialogs and dropdown menus, and within
  * thumb reach. Tapping the scrim closes it, unless `scrimCloses` is false: for a sheet holding
  * work that a stray tap above it shouldn't throw away. Escape always closes, it's deliberate.
  *
- * The grip works like iOS's: drag it up to open the sheet to full height, down to close it (from
+ * Dragging works like iOS's and Android's: up opens the sheet to full height, down closes it (from
  * full height, down first goes back to normal, unless the sheet opened at full height: a page
- * closes in one go). Dragging down closes even when the scrim
- * doesn't, because a drag is as deliberate as Escape. Only the grip strip takes the gesture;
- * the body below it scrolls, so a scroll can't be mistaken for a dismiss. Touch events, not
- * pointer events, for the reason in useRowGestures.ts.
+ * closes in one go). Dragging down closes even when the scrim doesn't, because a drag is as
+ * deliberate as Escape. The grip always takes the drag, the body too, as long as it isn't a
+ * scroll: down only while the body is scrolled to the top, up only while the sheet isn't at full
+ * height yet. Anything else scrolls, as do sideways moves, and fields keep their own gestures.
+ *
+ * Touch events, not pointer events, for the reason in useRowGestures.ts. iOS also ignores a
+ * cancel once its own scroll has begun, so the body decides on the very first move.
  */
 export function Sheet({ onClose, children, label, scrimCloses = true, full = false }: {
   onClose: () => void; children: ComponentChildren; label?: string; scrimCloses?: boolean
-  /** Open at full height (a page rather than a dialog); dragging the grip down closes it. */
+  /** Open at full height (a page rather than a dialog); dragging down closes it. */
   full?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
   const [expanded, setExpanded] = useState(full)
   /** The drag in progress; `v` is the speed of the latest movement (px/ms, + is down), for flicks. */
   const drag = useRef<{ y0: number; h0: number; dy: number; lastY: number; lastT: number; v: number } | null>(null)
@@ -85,6 +91,40 @@ export function Sheet({ onClose, children, label, scrimCloses = true, full = fal
     el.style.maxHeight = ''
   }
 
+  /** A touch on the body: undecided until its first move, then the sheet's drag or a scroll. */
+  const touch = useRef<{ x: number; y: number; mode: 'pending' | 'sheet' | 'scroll' } | null>(null)
+
+  function bodyStart(e: TouchEvent) {
+    const t = e.touches[0]
+    const field = (e.target as Element).closest('input, textarea, select, [contenteditable]')
+    touch.current = e.touches.length === 1 && !field ? { x: t.clientX, y: t.clientY, mode: 'pending' } : null
+  }
+
+  function bodyMove(e: TouchEvent) {
+    const tc = touch.current
+    const body = bodyRef.current
+    if (!tc || !body) return
+    const t = e.touches[0]
+    if (tc.mode === 'pending') {
+      const dx = t.clientX - tc.x
+      const dy = t.clientY - tc.y
+      if (!dx && !dy) return
+      const vertical = Math.abs(dy) > Math.abs(dx)
+      tc.mode = vertical && ((dy > 0 && body.scrollTop <= 0) || (dy < 0 && !expanded)) ? 'sheet' : 'scroll'
+      if (tc.mode === 'sheet') start(tc.y)
+    }
+    if (tc.mode === 'sheet') { e.preventDefault(); move(t.clientY) }
+  }
+
+  function bodyEnd(e: TouchEvent) {
+    const tc = touch.current
+    touch.current = null
+    if (tc?.mode !== 'sheet') return
+    // A real drag mustn't also click the button it started on; a tap that wobbled still does.
+    if (Math.abs(drag.current?.dy ?? 0) >= TAP_SLOP_PX) e.preventDefault()
+    end()
+  }
+
   function mouseDown(e: MouseEvent) {
     if (e.button !== 0) return
     e.preventDefault()
@@ -106,7 +146,10 @@ export function Sheet({ onClose, children, label, scrimCloses = true, full = fal
           onMouseDown={mouseDown}>
           <div class="sheet-grip" />
         </div>
-        <div class="sheet-body">{children}</div>
+        <div ref={bodyRef} class="sheet-body" onTouchStart={bodyStart} onTouchMove={bodyMove}
+          onTouchEnd={bodyEnd} onTouchCancel={() => { if (touch.current?.mode === 'sheet') end(); touch.current = null }}>
+          {children}
+        </div>
       </div>
     </div>
   )
