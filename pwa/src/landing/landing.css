@@ -331,3 +331,18 @@ footer a:focus-visible { outline-color: var(--paper); }
   .js .reveal, .js .after .note { transform: none !important; transition: opacity .3s linear; }
   .wave i, .listening .big-wave i { animation: none; }
 }
+
+/* ── Invite mode (html.invited, set in index.html's head script): the header carries the invite ── */
+.inv-only { display: none; }
+html.invited .inv-only { display: revert; }
+html.invited .no-inv { display: none; }
+html.invited .nav { background: color-mix(in srgb, var(--coral) 20%, rgba(244,241,236,0.92)); }
+html.invited .nav-rule { background: color-mix(in srgb, var(--coral) 40%, var(--paper)); }
+html.invited .brand img { border-radius: 9px; flex: none; }
+.invite-msg { font-family: var(--serif); font-size: 26px; line-height: 1.1; color: var(--ink); }
+html.invited .nav .btn { padding: var(--s-100) var(--s-300); font-size: 16px; }
+@media (max-width: 720px) {
+  .invite-msg .wide, .nav .btn .wide { display: none; }
+  .invite-msg { font-size: 21px; }
+  html.invited .nav .btn { padding: var(--s-75) var(--s-200); }
+}

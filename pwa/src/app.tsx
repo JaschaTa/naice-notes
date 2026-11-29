@@ -89,28 +89,21 @@ export function App() {
   if (!supabase) return <Shell><p class="error">This build has no backend configured.</p></Shell>
   if (auth === undefined) return <Shell><p class="muted">Loading…</p></Shell>
   if (!auth && invite && (inviteState === 'invalid' || deadInvite)) {
-    return <Shell head={<h1>This invite link doesn't work anymore</h1>}><DeadInvite onSignIn={dropInvite} /></Shell>
-  }
-  if (!auth && invite) {
-    // Sign up first, here in the browser: an app added to the home screen before that wouldn't
-    // have the link. The welcome card says how to add it afterwards.
-    return (
-      <Shell head={<InviteHead />}>
-        <SignIn sb={supabase} invite={invite} onInviteGone={() => setDeadInvite(true)} />
-      </Shell>
-    )
+    return <Shell bare><DeadInvite onSignIn={dropInvite} /></Shell>
   }
   if (!auth) {
     return (
-      <Shell>
+      <Shell bare>
         {deleted && (
           <section class="card" role="status">
             <h2>Your account is deleted</h2>
             <p class="muted">Everything is gone from our server and from this device. Thanks for trying Naice Notes.</p>
           </section>
         )}
-        <InstallHint />
-        <SignIn sb={supabase} invite={null} onInviteGone={() => {}} />
+        {/* With an invite, sign up first, here in the browser: an app added to the home screen
+            before that wouldn't have the link. The welcome card says how to add it afterwards. */}
+        {!invite && <InstallHint />}
+        <SignIn sb={supabase} invite={invite} onInviteGone={() => setDeadInvite(true)} />
       </Shell>
     )
   }
@@ -118,28 +111,18 @@ export function App() {
   return <Home session={session} isNew={isNew} onSignOut={signOut} onDeleted={accountDeleted} />
 }
 
-/** The landing page's headline and the line under it, word for word. */
-function InviteHead() {
-  return (
-    <>
-      <p class="invite-chip">✉️&nbsp; You've been invited</p>
-      <h1 class="invite-hero">The notes app you <em>always wanted.</em></h1>
-      <p class="invite-sub">Even if you didn't know it.</p>
-    </>
-  )
-}
-
 /** Signed out, the app is always light, like the landing page it comes from (see theme.ts). */
 function useLightMode() {
   useLayoutEffect(() => applyTheme('light'), [])
 }
 
-function Shell({ children, head }: { children: ComponentChildren; head?: ComponentChildren }) {
+/** The signed-out screens. `bare`: the content brings its own heading. */
+function Shell({ children, bare = false }: { children: ComponentChildren; bare?: boolean }) {
   useLightMode()
   return (
     <main class="shell">
       <img class="logo" src="/icon-192.png" alt="" width="80" height="80" />
-      {head ?? <h1>Naice Notes</h1>}
+      {!bare && <h1>Naice Notes</h1>}
       {children}
       <footer>
         <nav class="legal-links" aria-label="Legal">

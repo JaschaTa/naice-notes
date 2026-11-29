@@ -3,7 +3,17 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<script>document.documentElement.classList.add('js')</script>
+<script>
+  document.documentElement.classList.add('js')
+  // Invite mode: /invite/#<code> forwards here as /#invite=<code>. The code goes to sessionStorage,
+  // where the app's sign-up picks it up, and out of the address bar. Runs before the page paints,
+  // so the header doesn't flash from "Sign in" to the invite.
+  try {
+    var m = /^#invite=([A-Za-z0-9_-]{20,64})$/.exec(location.hash)
+    if (m) { sessionStorage.setItem('naice.invite', m[1]); history.replaceState(null, '', location.pathname + location.search) }
+    if (sessionStorage.getItem('naice.invite')) document.documentElement.classList.add('invited')
+  } catch (e) {}
+</script>
 <title>Naice Notes · The notes app you always wanted</title>
 <meta name="description" content="Talk, snap or type, and Naice Notes turns it into tidy lists you can share. Reminders wait until they're due. Free and invite only." />
 <link rel="canonical" href="https://naice-notes.com/" />
@@ -31,8 +41,8 @@
 
 <header class="nav">
   <div class="wrap">
-    <a class="brand" href="#top" aria-current="page"><img src="/icon-192.png" alt="" width="32" height="32" /><span class="wordmark">Naice Notes</span></a>
-    <a class="btn btn-ink button-sm" href="/app/">Sign in</a>
+    <a class="brand" href="#top" aria-current="page"><img src="/icon-192.png" alt="" width="32" height="32" /><span class="wordmark no-inv">Naice Notes</span><span class="invite-msg inv-only">You've been invited<span class="wide"> to Naice Notes</span>.</span></a>
+    <a class="btn btn-ink button-sm" href="/app/"><span class="no-inv">Sign in</span><span class="inv-only">Accept<span class="wide"> your</span> invite</span><svg class="inv-only" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M221.7 133.7l-72 72a8 8 0 0 1-11.4-11.4L196.7 136H40a8 8 0 0 1 0-16h156.7l-58.4-58.3a8 8 0 0 1 11.4-11.4l72 72a8 8 0 0 1 0 11.4Z"/></svg></a>
   </div>
   <div class="nav-rule"></div>
 </header>
@@ -46,7 +56,7 @@
       <h1 class="display-1"><span class="line">The notes app you</span><span class="line"><em class="accent">always wanted.</em></span></h1>
       <p class="sub heading-5 muted">Even if you didn't know it.</p>
       <div class="cta-row">
-        <a class="btn btn-ink lg button-md" href="/app/">Sign in with your invite
+        <a class="btn btn-ink lg button-md" href="/app/"><span class="no-inv">Sign in with your invite</span><span class="inv-only">Accept your invite</span>
           <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M221.7 133.7l-72 72a8 8 0 0 1-11.4-11.4L196.7 136H40a8 8 0 0 1 0-16h156.7l-58.4-58.3a8 8 0 0 1 11.4-11.4l72 72a8 8 0 0 1 0 11.4Z"/></svg></a>
         <div class="proof caption-1 muted"><span>Free</span><span>Invite only</span></div>
       </div>
@@ -217,8 +227,9 @@
     <div class="final-card reveal">
       <div>
         <h2 class="display-2">Your list is <em class="accent">waiting.</em></h2>
-        <p class="title-2 muted">Invite only for now. Ask someone who uses it to share a list with you.</p>
-        <a class="btn btn-ink lg button-md" href="/app/">Sign in with your invite
+        <p class="title-2 muted no-inv">Invite only for now. Ask someone who uses it to share a list with you.</p>
+        <p class="title-2 muted inv-only">You're invited. Sign up with your email, no password. It takes a minute.</p>
+        <a class="btn btn-ink lg button-md" href="/app/"><span class="no-inv">Sign in with your invite</span><span class="inv-only">Accept your invite</span>
           <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M221.7 133.7l-72 72a8 8 0 0 1-11.4-11.4L196.7 136H40a8 8 0 0 1 0-16h156.7l-58.4-58.3a8 8 0 0 1 11.4-11.4l72 72a8 8 0 0 1 0 11.4Z"/></svg></a>
       </div>
       <div class="crop" aria-hidden="true"><div class="screen signin">

@@ -95,10 +95,13 @@ Without the secrets the function answers 502 and the apps carry on (the share st
 
 ## Invite links
 
-Every account has one personal link, `https://naice-notes.com/invite#<code>`, reusable (group chats), no
-limit, no expiry. `my_invite_link()` returns the caller's code and makes one on first use. The invite
-page checks it with `invite_link_valid(code)` and, once the newcomer has typed an email, calls
-`redeem_invite_link(code, email)` before asking for the sign-in code. Both work without a session.
+Every account has one personal link, `https://naice-notes.com/invite/#<code>`, reusable (group chats), no
+limit, no expiry. `my_invite_link()` returns the caller's code and makes one on first use. The link
+opens the landing page in invite mode (code kept in sessionStorage); "Accept your invite" leads to
+the app's **Create your account** screen, which checks it with `invite_link_valid(code)` and, once the
+newcomer has typed an email, calls `redeem_invite_link(code, email)` before asking for the sign-in
+code. Both work without a session. **Sign in** skips the redeem; it still can't create an account for
+an address that isn't invited, because the hook refuses it.
 Redeeming adds an account-only row to `space_invites` (`space_id` null, `invited_by` = link owner,
 `via_link`), so the sign-up hook and `handle_new_user` gate and accept exactly as for email invites.
 For an address that already has an account it does nothing and returns the same as for a new one; an

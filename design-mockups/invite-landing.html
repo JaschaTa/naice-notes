@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Naice Notes — Invite link opens the landing page (mock)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px; background: #1c1c1e; color: #fff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  h1 { margin: 0; font-size: 22px; font-weight: 600; }
+  .lede { color: rgba(255,255,255,.65); max-width: 900px; line-height: 1.6; font-size: 14px; margin: 8px 0 0; }
+  .lede b { color: #fff; }
+  .row { display: flex; gap: 32px; margin-top: 28px; align-items: flex-start; flex-wrap: wrap; }
+  .col h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.55); margin: 0 0 10px; }
+  .phone { width: 390px; height: 844px; border: 0; border-radius: 40px; background: #F4F1EC; box-shadow: 0 0 0 10px #0c0c0d, 0 0 0 11px #3a3a3c; }
+  .desk { width: 1280px; height: 844px; border: 0; border-radius: 12px; background: #F4F1EC; }
+  .box { margin-top: 36px; max-width: 900px; background: #2a2a2c; border-radius: 14px; padding: 18px 22px; font-size: 14px; line-height: 1.6; color: rgba(255,255,255,.75); }
+  .box h2 { margin: 0 0 8px; font-size: 15px; color: #fff; }
+  .box b { color: #fff; }
+  a { color: #F0806A; }
+
+  .frames { display: flex; gap: 28px; overflow-x: auto; padding: 12px; margin: 0 -12px; align-items: flex-start; }
+  .frame { flex: none; width: 360px; }
+  .cap { margin-top: 12px; font-size: 13px; line-height: 1.55; color: rgba(255,255,255,.7); }
+  .cap b { color: #fff; }
+  .cap .n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 10px; background: #f0806a; color: #1c1c1e; font-size: 11px; font-weight: 800; margin-right: 6px; }
+  .cap .q { display: block; margin-top: 6px; color: #ffcf7a; }
+  section.flow { margin-top: 48px; }
+  section.flow > h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.55); margin: 0 0 4px; }
+  section.flow > p { color: rgba(255,255,255,.6); margin: 0 0 18px; font-size: 14px; max-width: 900px; line-height: 1.55; }
+  /* app screens, tokens from pwa/src/index.css */
+  .app { --surface:#fff; --surface-high:#ebe9ee; --on-surface:#1b1b1f; --on-surface-variant:#46464f; --outline:#777680; --outline-variant:#c7c5d0; --error:#ba1a1a; --accent:#f0806a; --accent-ink:#d4503a;
+    position: relative; width: 360px; height: 760px; border-radius: 44px; overflow: hidden; background: var(--surface); color: var(--on-surface);
+    box-shadow: 0 0 0 10px #0c0c0d, 0 0 0 11px #3a3a3c; font-size: 16px; }
+  .app .status { position: absolute; top: 0; left: 0; right: 0; height: 46px; display: flex; align-items: center; justify-content: space-between; padding: 6px 30px 0; font-size: 14px; font-weight: 600; }
+  .app .island { position: absolute; top: 10px; left: 50%; translate: -50% 0; width: 108px; height: 30px; border-radius: 16px; background: #000; }
+  .app .shell { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 76px 22px 26px; text-align: center; }
+  .app .logo { width: 64px; height: 64px; border-radius: 18px; }
+  .app h1 { margin: 0; font-size: 24px; }
+  .app .muted { margin: 0; color: var(--on-surface-variant); font-size: 15px; line-height: 1.45; }
+  .app .card { width: 100%; background: var(--surface-high); border-radius: 16px; padding: 16px 18px; text-align: left; display: flex; flex-direction: column; gap: 12px; }
+  .app .card h2 { margin: 0; font-size: 17px; }
+  .app label.f { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--on-surface-variant); }
+  .app .field { font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--outline-variant); background: #fff; color: var(--on-surface); }
+  .app .field.focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .app .btn { font-size: 16px; font-weight: 600; padding: 12px 16px; border-radius: 12px; background: var(--accent); color: #fff; text-align: center; }
+  .app .btn.off { opacity: .45; }
+  .app .check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; color: var(--on-surface); }
+  .app .cb { flex: none; width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--outline); display: grid; place-items: center; margin-top: -1px; }
+  .app .cb.on { background: var(--accent); border-color: var(--accent); color: #fff; font-size: 14px; font-weight: 800; }
+  .app .hint { margin: 0; font-size: 12px; color: var(--on-surface-variant); line-height: 1.45; }
+  .app .link { color: var(--accent-ink); font-weight: 600; text-decoration: none; }
+  .app u { text-decoration-color: var(--outline); }
+  .app .switch { font-size: 14px; color: var(--on-surface-variant); }
+  .app .error { margin: 0; font-size: 13px; color: var(--error); line-height: 1.45; }
+  .app .chip { margin: 0; padding: 6px 14px; border-radius: 20px; background: color-mix(in srgb, var(--accent) 18%, #fff); font-size: 14px; }
+  .app .legal { margin-top: auto; font-size: 12px; color: var(--outline); }
+  .app .boxes { display: flex; gap: 8px; }
+  .app .boxes span { width: 40px; height: 48px; border-radius: 10px; border: 1px solid var(--outline-variant); background: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 600; }
+  .app .new { outline: 2px dashed #E0A100; outline-offset: 3px; border-radius: 8px; }
+</style>
+</head>
+<body>
+<h1>Invite link opens the landing page — mock</h1>
+<p class="lede">
+  A friend taps the invite link in WhatsApp and lands on the <b>landing page in invite mode</b> instead of the sign-up form. Below it, what happens after "Accept your invite".
+  Everything else on the page stays as it is live. <b>Dashed yellow outlines mark what changes in invite mode.</b>
+  Scroll inside the frames. <a href="invite-landing-page.html">Open the page on its own</a>.
+</p>
+
+<div class="row">
+  <div class="col"><h2>iPhone</h2><iframe class="phone" src="invite-landing-page.html" title="Invite mode on a phone"></iframe></div>
+  <div class="col"><h2>Desktop</h2><iframe class="desk" src="invite-landing-page.html" title="Invite mode on desktop"></iframe></div>
+</div>
+
+
+<section class="flow">
+  <h2>After "Accept your invite": create your account, or log in</h2>
+  <p>Two screens instead of one: <b>Create your account</b> with a checkbox for the terms, and <b>Sign in</b> without it. Same look, same 6-digit code. Dashed yellow outlines mark what's new.</p>
+  <div class="frames">
+    <div class="frame">
+      <div class="app"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="shell"><img class="logo" src="../pwa/public/icon-192.png" alt="" />
+          <p class="chip">You've been invited</p>
+          <h1>Create your account</h1>
+          <div class="card">
+            <label class="f">Your email<div class="field focus">ben@example.com</div></label>
+            <div class="check new"><span class="cb"></span><span>I agree to the <u>Terms of use</u>.</span></div>
+            <div class="btn off">Send code</div>
+            <p class="hint new">No password: we email you a 6-digit code. How we handle your data: <u>Privacy policy</u>.</p>
+          </div>
+          <p class="switch new">Already have an account? <a class="link">Sign in</a></p>
+          <div class="legal">Impressum · Datenschutz · Privacy</div></div>
+      </div>
+      <div class="cap"><span class="n">1</span><b>Create your account</b> (from "Accept your invite"). One checkbox, for the terms. "Send code" stays off until it's ticked. The privacy policy is linked, not ticked: it informs, it isn't something to agree to. <span class="q">A privacy checkbox would wrongly suggest your data is processed because you consented. Under the GDPR the basis is providing the app, so the link is right.</span></div>
+    </div>
+    <div class="frame">
+      <div class="app"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="shell"><img class="logo" src="../pwa/public/icon-192.png" alt="" />
+          <p class="chip">You've been invited</p>
+          <h1>Create your account</h1>
+          <div class="card">
+            <label class="f">Your email<div class="field">ben@example.com</div></label>
+            <div class="check"><span class="cb on">✓</span><span>I agree to the <u>Terms of use</u>.</span></div>
+            <div class="btn">Send code</div>
+            <p class="hint">No password: we email you a 6-digit code. How we handle your data: <u>Privacy policy</u>.</p>
+          </div>
+          <p class="switch">Already have an account? <a class="link">Sign in</a></p>
+          <div class="legal">Impressum · Datenschutz · Privacy</div></div>
+      </div>
+      <div class="cap"><span class="n">2</span><b>Ticked.</b> On "Send code" the server records which version of the terms this account accepted, and when. It's stored with the new account, so it only counts when the account is really created.</div>
+    </div>
+    <div class="frame">
+      <div class="app"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="shell"><img class="logo" src="../pwa/public/icon-192.png" alt="" />
+          <h1>Check your email</h1>
+          <p class="muted">We sent a 6-digit code to ben@example.com.</p>
+          <div class="card">
+            <label class="f">Code<div class="boxes"><span>4</span><span>1</span><span>7</span><span>2</span><span>0</span><span></span></div></label>
+            <div class="btn off">Continue</div>
+            <a class="link" style="text-align:center;font-size:14px">Use a different email</a>
+          </div>
+          <div class="legal">Impressum · Datenschutz · Privacy</div></div>
+      </div>
+      <div class="cap"><span class="n">3</span><b>Code</b>, the same step for both. Unchanged apart from the button label.</div>
+    </div>
+    <div class="frame">
+      <div class="app"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="shell"><img class="logo" src="../pwa/public/icon-192.png" alt="" />
+          <h1>Sign in</h1>
+          <div class="card">
+            <label class="f">Email<div class="field focus">sam@example.com</div></label>
+            <div class="btn">Send code</div>
+          </div>
+          <p class="switch new">New here? <a class="link">Create your account</a></p>
+          <div class="legal">Impressum · Datenschutz · Privacy</div></div>
+      </div>
+      <div class="cap"><span class="n">4</span><b>Sign in</b>, the same form without the checkbox. Here from "Already have an account?", the landing page's nav without an invite, and the app on the home screen. "New here? Create your account" only shows when there's an invite in this browser.</div>
+    </div>
+    <div class="frame">
+      <div class="app"><div class="island"></div><div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="shell"><img class="logo" src="../pwa/public/icon-192.png" alt="" />
+          <h1>Sign in</h1>
+          <div class="card">
+            <label class="f">Email<div class="field focus">new.person@example.com</div></label>
+            <div class="btn">Send code</div>
+            <p class="error new">There's no account with this address. Naice Notes is invite-only: ask a friend who uses it for their invite link.</p>
+          </div>
+          <div class="legal">Impressum · Datenschutz · Privacy</div></div>
+      </div>
+      <div class="cap"><span class="n">5</span><b>Sign in with an unknown address</b>. Only invited addresses can get an account, so a typo can't make a second, empty one. With an invite in this browser, the error offers "Create your account" instead.</div>
+    </div>
+  </div>
+</section>
+
+<div class="box">
+  <h2>What changes in invite mode</h2>
+  <ul>
+    <li><b>The header carries the invite:</b> coral background, your logo, "You've been invited to Naice Notes." and a black <b>Accept your invite</b>. Sticky, so accepting is one tap from anywhere on the page. On a phone it shortens to "You've been invited." and "Accept invite".</li>
+    <li><b>Hero and closing buttons</b> "Sign in with your invite" become <b>Accept your invite</b>.</li>
+    <li><b>Closing line</b> "Invite only for now. Ask someone who uses it to share a list with you." becomes "You're invited. Sign up with your email, no password. It takes a minute."</li>
+    <li>Every accept button opens <b>Create your account</b> (frames 1–3 below) with the link attached.</li>
+  </ul>
+  Without an invite, the landing page looks exactly as it does today.
+</div>
+</body>
+</html>

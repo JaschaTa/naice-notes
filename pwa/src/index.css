@@ -384,11 +384,8 @@ a.menu-item { color: inherit; text-decoration: none; }
 .delete-list li:last-child { border-bottom: 0; }
 label.label { display: block; }
 
-/* ── Invite sign-up: the landing page's headline ── */
+/* ── Invite chip on the sign-up screen ── */
 .invite-chip { margin: 0; padding: 7px 14px; border-radius: 20px; background: var(--surface-high); font-size: 14px; }
-.invite-hero { margin: 4px 0 0; font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-size: 52px; line-height: .95; letter-spacing: -0.02em; }
-.invite-hero em { display: block; font-style: italic; color: var(--accent-ink); }
-.invite-sub { margin: -4px 0 0; font-size: 17px; color: var(--on-surface-variant); }
 .signin .hint a { color: inherit; }
 
 /* ── Welcome card, once for a new account ── */
@@ -397,3 +394,11 @@ label.label { display: block; }
 .welcome p { margin: 0; }
 .welcome b { color: var(--on-surface); }
 .welcome-close { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 16px; color: var(--outline); font-size: 13px; }
+
+/* ── Sign up / sign in ── */
+.shell .invite-chip { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
+.check-row { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; color: var(--on-surface); cursor: pointer; }
+.check-row input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
+.check-row a { color: inherit; }
+.auth-switch { margin: 0; font-size: 14px; color: var(--on-surface-variant); }
+.text-link { color: var(--accent-ink); font-weight: 600; font-size: inherit; padding: 2px; }

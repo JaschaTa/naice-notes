@@ -290,15 +290,15 @@ ok(eSections.map((r) => `${r.emoji} ${r.name} ${r.sort_key}`).join() === '🛒 G
 ok(eSections.every((r) => r.color === -1015702), 'example lists use the brand coral')
 const eItems = (await as(E, `select s.name as list, i.text, i.is_checked, i.sort_key, i.due_at, i.repeat_weeks, i.created_by
                              from public.items i join public.sections s on s.id = i.section_id order by s.sort_key, i.sort_key`)).rows
-ok(eItems.length === 11, `11 example notes (got ${eItems.length})`)
+ok(eItems.length === 5, `5 example notes, all explaining the app (got ${eItems.length})`)
 ok(eItems.every((r) => r.created_by === E), 'example notes belong to the new account')
 const byText = (t) => eItems.find((r) => r.text.startsWith(t))
-ok(byText('Tap the circle').is_checked && !byText('Oat milk').is_checked, 'one ticked example')
+ok(eItems.filter((r) => r.is_checked).map((r) => r.text).join() === 'Tap the circle to tick something off', 'one ticked example')
+ok(!byText('Oat milk') && !byText('Take out the bins') && !byText('Water plants'), 'no made-up groceries or chores')
 const dayMs = 86400000, tNow = Date.now()
-const rep = byText('This note will reappear'), soon = byText('This note will become due'), plants = byText('Water plants')
+const rep = byText('This note will reappear'), soon = byText('This note will become due')
 ok(rep.repeat_weeks === 2 && Number(rep.due_at) <= tNow + 1000, 'repeat example is due now, every 2 weeks')
 ok(soon.repeat_weeks === null && Math.abs(Number(soon.due_at) - (tNow + 2 * dayMs)) < 60000, 'due example is due in 2 days')
-ok(plants.repeat_weeks === 1 && Math.abs(Number(plants.due_at) - (tNow + 4 * dayMs)) < 60000, 'plants repeat weekly, first in 4 days')
 const keysOk = ['Groceries', 'Household'].every((l) => {
   const k = eItems.filter((r) => r.list === l).map((r) => r.sort_key)
   return k.join() === [...k].sort().join() && new Set(k).size === k.length
