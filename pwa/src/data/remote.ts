@@ -45,13 +45,26 @@ export class SupabaseRemote implements Remote {
   private sb: SupabaseClient
   constructor(sb: SupabaseClient) { this.sb = sb }
 
+  /**
+   * Without a session supabase-js sends the anon key instead, and the server refuses that with a
+   * permission error, which reads as permanent and would discard the outbox. That happens after
+   * an offline start once the access token has expired (see deviceUser.ts), until the refresh
+   * gets through: wait like offline instead.
+   */
+  private async signedIn(): Promise<void> {
+    const { data } = await this.sb.auth.getSession()
+    if (!data.session) throw new RemoteError('no session: waiting for the sign-in to refresh', false)
+  }
+
   async listSpaces(): Promise<Space[]> {
+    await this.signedIn()
     const { data, error } = await this.sb.from('spaces').select('id, name, kind, created_by')
     if (error) throw toRemoteError(error)
     return (data ?? []).map((r) => ({ id: r.id, name: r.name, kind: r.kind, createdBy: r.created_by }))
   }
 
   async horizon(): Promise<number> {
+    await this.signedIn()
     const { data, error } = await this.sb.from('sync_horizon').select('min_rev').maybeSingle()
     if (error) throw toRemoteError(error)
     return Number(data?.min_rev ?? 0)
@@ -77,12 +90,14 @@ export class SupabaseRemote implements Remote {
 
   private async upsert(table: string, rows: object[]) {
     if (rows.length === 0) return
+    await this.signedIn()
     const { error } = await this.sb.from(table).upsert(rows, { onConflict: 'id' })
     if (error) throw toRemoteError(error)
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private async pageByRev<T extends { rev?: number }>(table: string, columns: string, since: number, filter?: (q: any) => any): Promise<T[]> {
+    await this.signedIn()
     const out: T[] = []
     let cursor = since
     for (;;) {

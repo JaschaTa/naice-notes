@@ -1,7 +1,7 @@
-import type { Session as AuthSession } from '@supabase/supabase-js'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { inviteCodeFromHash } from './data/account.ts'
+import { clearDeviceUser, loadDeviceUser, settleDeviceUser, type DeviceUser } from './data/deviceUser.ts'
 import { startSession, type Session } from './data/session.ts'
 import { supabase } from './lib/supabase.ts'
 import { isInstalled, isIos } from './platform.ts'
@@ -28,7 +28,9 @@ function takeInvite(): string | null {
 }
 
 export function App() {
-  const [auth, setAuth] = useState<AuthSession | null | undefined>(undefined)
+  // Known straight away if someone was signed in here, so the notes open without waiting on the
+  // network (see deviceUser.ts); undefined until the first auth answer otherwise.
+  const [user, setUser] = useState<DeviceUser | null | undefined>(() => loadDeviceUser() ?? undefined)
   const [session, setSession] = useState<Session | null>(null)
   const [invite, setInvite] = useState<string | null>(takeInvite)
   const inviteState = useInviteCheck(supabase, invite)
@@ -38,8 +40,13 @@ export function App() {
 
   useEffect(() => {
     if (!supabase) return
-    void supabase.auth.getSession().then(({ data }) => setAuth(data.session))
-    const { data } = supabase.auth.onAuthStateChange((_event, s) => setAuth(s))
+    void supabase.auth.getSession().then(({ data, error }) => setUser(settleDeviceUser(data.session, error)))
+    // A null session here is either a sign-out or a refresh that couldn't reach the server; only
+    // SIGNED_OUT tells them apart, so the other null events are left to getSession above.
+    const { data } = supabase.auth.onAuthStateChange((event, s) => {
+      if (s) setUser(settleDeviceUser(s, null))
+      else if (event === 'SIGNED_OUT') setUser(settleDeviceUser(null, null))
+    })
     return () => data.subscription.unsubscribe()
   }, [])
 
@@ -52,13 +59,16 @@ export function App() {
     return () => s?.close()
   }, [])
 
-  const userId = auth?.user.id
+  const userId = user?.id
   useEffect(() => {
     if (!supabase || !userId) return
     sessionStorage.removeItem(INVITE_KEY) // signed in: the link has done its job
+    // Ask the browser not to evict the notes when space runs low. Chrome decides silently,
+    // Firefox asks once, Safari mostly ignores it (there the home-screen app is what keeps them).
+    void navigator.storage?.persisted?.().then((p) => p || navigator.storage.persist()).catch(() => {})
     let current: Session | null = null
     let cancelled = false
-    void startSession(supabase, userId, auth!.user.email ?? '').then((s) => {
+    void startSession(supabase, userId, user!.email).then((s) => {
       if (cancelled) s.close()
       else { current = s; setSession(s) }
     })
@@ -70,7 +80,12 @@ export function App() {
     const pending = (await session.store.dirty('items')).length + (await session.store.dirty('sections')).length
     if (pending && !confirm(`${pending} change(s) haven't synced yet and will be lost. Sign out anyway?`)) return
     await session.store.wipe()
-    await supabase.auth.signOut()
+    clearDeviceUser()
+    setUser(null)
+    // Signing out everywhere needs the server; offline it fails and keeps the session, so at
+    // least this device signs out.
+    const { error } = await supabase.auth.signOut().catch((e: unknown) => ({ error: e }))
+    if (error) await supabase.auth.signOut({ scope: 'local' })
   }
 
   /** The server has deleted the account; forget it here too. */
@@ -80,19 +95,21 @@ export function App() {
     try {
       await session.store.wipe()
     } finally {
+      clearDeviceUser()
+      setUser(null)
       await supabase.auth.signOut({ scope: 'local' }) // the server session is already gone
     }
   }
 
-  const isNew = auth ? Date.now() - Date.parse(auth.user.created_at) < NEW_ACCOUNT_MS : false
+  const isNew = user ? Date.now() - Date.parse(user.createdAt) < NEW_ACCOUNT_MS : false
 
   if (demo) return session ? <Home session={session} isNew onSignOut={() => {}} onDeleted={() => {}} /> : <Shell><p class="muted">Loading demo…</p></Shell>
   if (!supabase) return <Shell><p class="error">This build has no backend configured.</p></Shell>
-  if (auth === undefined) return <Shell><p class="muted">Loading…</p></Shell>
-  if (!auth && invite && (inviteState === 'invalid' || deadInvite)) {
+  if (user === undefined) return <Shell><p class="muted">Loading…</p></Shell>
+  if (!user && invite && (inviteState === 'invalid' || deadInvite)) {
     return <Shell bare><DeadInvite onSignIn={dropInvite} /></Shell>
   }
-  if (!auth) {
+  if (!user) {
     return (
       <Shell bare>
         {deleted && (
