@@ -55,7 +55,7 @@ export function Rail({ sections, sharedIds, activeId, counts, collapsed, me, onS
   )
 }
 
-/** First letter of the address, as people see themselves in Slack or Discord. */
+/** First letter of the address, the usual avatar for an account without a picture. */
 export function initial(email: string): string {
   return (Array.from(email.trim())[0] ?? '?').toUpperCase()
 }

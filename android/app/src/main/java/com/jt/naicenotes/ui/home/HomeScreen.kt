@@ -843,7 +843,7 @@ private fun RailTile(
             .padding(vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // Active indicator, flush to the rail's leading edge like Slack's.
+        // Active indicator, flush to the rail's leading edge.
         if (isActive) {
             Box(
                 modifier = Modifier
