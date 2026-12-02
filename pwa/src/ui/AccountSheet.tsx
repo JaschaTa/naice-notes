@@ -4,25 +4,30 @@ import type { Section } from '../data/model.ts'
 import type { Session } from '../data/session.ts'
 import type { SyncStatus } from '../data/sync.ts'
 import { ShareIcon } from './icons.tsx'
+import { promptInstall, useInstallWay } from '../install.ts'
 import { initial } from './Rail.tsx'
 import { Sheet } from './Sheet.tsx'
 import { THEMES, type Theme } from './theme.ts'
 
 /**
- * Account, a full-height sheet: you and your sync state, your invite link, Appearance, About,
- * Sign out, and at the very end, apart from Sign out, Delete account.
+ * Account, a full-height sheet: you and your sync state, your invite link, Appearance, "Add to
+ * home screen" (in a browser tab only), About, Sign out, and at the very end, apart from Sign out,
+ * Delete account.
  */
-export function AccountSheet({ session, status, theme, onTheme, onSignOut, onDelete, onToast, onClose }: {
+export function AccountSheet({ session, status, theme, onTheme, onInstallSteps, onSignOut, onDelete, onToast, onClose }: {
   session: Session
   status: SyncStatus
   theme: Theme
   onTheme: (theme: Theme) => void
+  /** iPhone and iPad: how to add the app, since Safari can't be asked to. */
+  onInstallSteps: () => void
   onSignOut: () => void
   onDelete: () => void
   onToast: (text: string) => void
   onClose: () => void
 }) {
   const [busy, setBusy] = useState(false)
+  const install = useInstallWay()
   const state = status.state === 'offline' ? 'Offline, changes are saved and will sync'
     : status.state === 'syncing' ? 'Syncing…' : 'All changes synced'
 
@@ -64,6 +69,13 @@ export function AccountSheet({ session, status, theme, onTheme, onSignOut, onDel
             aria-checked={t.value === theme} onClick={() => onTheme(t.value)}>{t.label}</button>
         ))}
       </div>
+
+      {install && (
+        <button class="menu-item install-row" onClick={install === 'prompt' ? () => void promptInstall() : onInstallSteps}>
+          {install === 'steps' || matchMedia('(pointer: coarse)').matches ? 'Add to home screen' : 'Install app'}
+          {install === 'steps' && <span class="chev">›</span>}
+        </button>
+      )}
 
       <div class="label">About</div>
       <a class="menu-item" href="/privacy/en/" target="_blank" rel="noopener">Privacy<span class="chev">↗</span></a>

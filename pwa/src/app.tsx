@@ -6,6 +6,7 @@ import { startSession, type Session } from './data/session.ts'
 import { supabase } from './lib/supabase.ts'
 import { isInstalled, isIos } from './platform.ts'
 import { Home } from './ui/Home.tsx'
+import { InstallSteps } from './ui/InstallSheet.tsx'
 import { applyTheme } from './ui/theme.ts'
 import { DeadInvite, SignIn, useInviteCheck } from './ui/SignIn.tsx'
 
@@ -141,11 +142,7 @@ function InstallHint() {
   return (
     <section class="card">
       <h2>Add to your home screen</h2>
-      <ol>
-        <li>Tap the <strong>Share</strong> button in Safari</li>
-        <li>Choose <strong>Add to Home Screen</strong></li>
-        <li>Open Naice Notes from its new icon</li>
-      </ol>
+      <InstallSteps signedIn={false} />
     </section>
   )
 }

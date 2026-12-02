@@ -13,6 +13,7 @@ import { Rail } from './Rail.tsx'
 import { ScanSheet } from './ScanSheet.tsx'
 import { ScheduleSheet } from './ScheduleSheet.tsx'
 import { AccountSheet, DeleteAccountSheet } from './AccountSheet.tsx'
+import { InstallSheet } from './InstallSheet.tsx'
 import { isInstalled, isIos } from '../platform.ts'
 import { ShareSheet, type SectionRole, type ShareStep } from './ShareSheet.tsx'
 import { ClearSheet, MoveSheet, SectionSheet } from './SectionSheets.tsx'
@@ -26,7 +27,7 @@ import { summarize, VoiceSheet } from './VoiceSheet.tsx'
 
 type Open =
   | { kind: 'sectionMenu' } | { kind: 'newSection' } | { kind: 'editSection' } | { kind: 'clear' } | { kind: 'deleteSection' }
-  | { kind: 'itemMenu'; item: Item } | { kind: 'timer'; item: Item } | { kind: 'move'; item: Item } | { kind: 'account' } | { kind: 'deleteAccount' }
+  | { kind: 'itemMenu'; item: Item } | { kind: 'timer'; item: Item } | { kind: 'move'; item: Item } | { kind: 'account' } | { kind: 'deleteAccount' } | { kind: 'install' }
   | { kind: 'share'; step?: ShareStep } | { kind: 'scan'; file: File } | { kind: 'voice'; audio: Blob }
 
 /** How long a new note stays marked: the CSS flash (`.row.fresh`, 0.7s) plus a little slack. */
@@ -230,8 +231,10 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
       )}
       {open?.kind === 'account' && (
         <AccountSheet session={session} status={status} onSignOut={onSignOut} onToast={toast} onClose={close}
-          theme={theme} onTheme={chooseTheme} onDelete={() => setOpen({ kind: 'deleteAccount' })} />
+          theme={theme} onTheme={chooseTheme} onInstallSteps={() => setOpen({ kind: 'install' })}
+          onDelete={() => setOpen({ kind: 'deleteAccount' })} />
       )}
+      {open?.kind === 'install' && <InstallSheet onClose={close} />}
       {open?.kind === 'deleteAccount' && (
         <DeleteAccountSheet session={session} sections={sections} roleOf={roleOf} onClose={close}
           onDeleted={() => { close(); onDeleted() }} />

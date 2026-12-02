@@ -1,6 +1,7 @@
 import { render } from 'preact'
 import './index.css'
 import { App } from './app.tsx'
+import { captureInstallPrompt } from './install.ts'
 import { trackVisualViewport } from './ui/viewport.ts'
 
 // The app moved from its workers.dev address to naice-notes.com. An install from the old address
@@ -10,5 +11,6 @@ if (location.hostname.endsWith('.workers.dev')) {
   location.replace(`https://naice-notes.com${location.pathname}${location.search}${location.hash}`)
 } else {
   trackVisualViewport()
+  captureInstallPrompt()
   render(<App />, document.getElementById('app')!)
 }
