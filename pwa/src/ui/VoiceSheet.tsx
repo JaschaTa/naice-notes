@@ -194,8 +194,8 @@ function ChangeLine({ row, index, disabled, onToggle, onText, onDate }: {
   // A dated change shows its date as a chip; an undated new note only a quiet calendar to add one.
   const label = (c.kind === 'add' || c.kind === 'schedule') ? scheduleLabel(c.dueAt, c.repeatWeeks) : null
   const date = (c.kind === 'add' || c.kind === 'schedule') && (label || c.kind === 'schedule'
-    ? <button class="voice-chip date" disabled={!on} onClick={onDate}>{label ?? 'No timer'}</button>
-    : <button class="tool voice-add-date" disabled={!on} aria-label="Add a timer" onClick={onDate}><DateRange /></button>)
+    ? <button class="voice-chip date" disabled={!on} onClick={onDate}>{label ?? 'No schedule'}</button>
+    : <button class="tool voice-add-date" disabled={!on} aria-label="Schedule" onClick={onDate}><DateRange /></button>)
   return (
     <div class={on ? 'scan-line voice-line' : 'scan-line voice-line off'}>
       {c.kind === 'existing' ? (
@@ -215,7 +215,7 @@ function ChangeLine({ row, index, disabled, onToggle, onText, onDate }: {
       {c.kind === 'reset' && <span class="voice-chip">Done · next {formatDueRelative(c.dueAt, Date.now())}</span>}
       {c.kind === 'uncheck' && <span class="voice-chip">Needed again</span>}
       {c.kind === 'existing' && <span class="voice-chip">Already on the list</span>}
-      {c.kind === 'activate' && <span class="voice-chip date">Not due yet · make active</span>}
+      {c.kind === 'activate' && <span class="voice-chip date">In Later · show now</span>}
       {date}
     </div>
   )

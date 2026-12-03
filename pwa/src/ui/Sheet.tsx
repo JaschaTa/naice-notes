@@ -180,8 +180,10 @@ export function MenuSheet({ title, entries, onClose }: { title?: string; entries
   )
 }
 
-export function ConfirmSheet({ title, message, confirm, onConfirm, onClose }: {
-  title: string; message: string; confirm: string; onConfirm: () => void; onClose: () => void
+export function ConfirmSheet({ title, message, confirm, onConfirm, onClose, danger = true }: {
+  title: string; message: ComponentChildren; confirm: string; onConfirm: () => void; onClose: () => void
+  /** Red for something you can't take back; false for a plain yes. */
+  danger?: boolean
 }) {
   return (
     <Sheet onClose={onClose} label={title}>
@@ -189,7 +191,7 @@ export function ConfirmSheet({ title, message, confirm, onConfirm, onClose }: {
       <p class="sub">{message}</p>
       <div class="sheet-actions">
         <button class="btn text" onClick={onClose}>Cancel</button>
-        <button class="btn text danger" onClick={() => { onClose(); onConfirm() }}>{confirm}</button>
+        <button class={danger ? 'btn text danger' : 'btn text'} onClick={() => { onClose(); onConfirm() }}>{confirm}</button>
       </div>
     </Sheet>
   )

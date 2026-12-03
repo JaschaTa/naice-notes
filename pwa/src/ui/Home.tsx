@@ -3,7 +3,7 @@ import type { Item, Section } from '../data/model.ts'
 import type { VoiceResult } from '../data/notes.ts'
 import type { VoiceChange } from '../data/voice.ts'
 import { bySortKey } from '../data/model.ts'
-import { countsBySection, totalsBySection } from '../data/schedule.ts'
+import { countsBySection, formatDay, formatWeeks, isWaiting, nextComeBack, totalsBySection } from '../data/schedule.ts'
 import type { Session } from '../data/session.ts'
 import type { SyncStatus } from '../data/sync.ts'
 import { MoreVert } from './icons.tsx'
@@ -27,7 +27,7 @@ import { summarize, VoiceSheet } from './VoiceSheet.tsx'
 
 type Open =
   | { kind: 'sectionMenu' } | { kind: 'newSection' } | { kind: 'editSection' } | { kind: 'clear' } | { kind: 'deleteSection' }
-  | { kind: 'itemMenu'; item: Item } | { kind: 'timer'; item: Item } | { kind: 'move'; item: Item } | { kind: 'account' } | { kind: 'deleteAccount' } | { kind: 'install' }
+  | { kind: 'itemMenu'; item: Item } | { kind: 'timer'; item: Item } | { kind: 'showNow'; item: Item } | { kind: 'move'; item: Item } | { kind: 'account' } | { kind: 'deleteAccount' } | { kind: 'install' }
   | { kind: 'share'; step?: ShareStep } | { kind: 'scan'; file: File } | { kind: 'voice'; audio: Blob }
 
 /** How long a new note stays marked: the CSS flash (`.row.fresh`, 0.7s) plus a little slack. */
@@ -47,11 +47,13 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
   onDeleted: () => void
 }) {
   const { store, notes, engine } = session
-  const now = useNow()
   const spaces = useLive(store, () => store.spaces(), [])
   const sections = useLive(store, () => notes.sections(), []) ?? []
   // Every live note, once: drives the rail badges, the header counts and the clear totals.
-  const allItems = useLive(store, async () => (await store.all('items')).filter((i) => !i.deletedAt), []) ?? []
+  const liveItems = useLive(store, async () => (await store.all('items')).filter((i) => !i.deletedAt), [])
+  const allItems = liveItems ?? []
+  // Wakes when the next note in Later is due back, so it comes back while the app is open.
+  const now = useNow(nextComeBack(allItems, Date.now()))
 
   const [selected, setSelected] = useState<string | null>(() => pref.get('section'))
   const section = sections.find((s) => s.id === selected) ?? sections[0] ?? null
@@ -78,6 +80,31 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
     return () => clearTimeout(t)
   }, [fresh])
 
+  // Notes whose date passed since this device last looked go to the top of their list, with the
+  // same flash as a new note. The last look is per device and account; a first run moves nothing.
+  // Only on a copy pulled after `now`: the move writes whole rows, and an older copy would undo a
+  // tick, delete or edit made on another device or by a member meanwhile. So it waits for a sync
+  // that finished after `now` (asking for one if needed), and while offline it doesn't run at all.
+  const lastLookKey = `lastLook.${session.userId}`
+  useEffect(() => {
+    if (liveItems === undefined) return
+    const since = Number(pref.get(lastLookKey)) || null
+    if (since == null) { pref.set(lastLookKey, String(now)); return }
+    if (since >= now || status.state !== 'idle') return
+    if (status.lastSyncedAt == null || status.lastSyncedAt < now) { void engine.sync(); return }
+    pref.set(lastLookKey, String(now))
+    void notes.bringBack(since, now).then((ids) => { if (ids.length > 0) markFresh(ids) })
+  }, [now, liveItems === undefined, status])
+
+  // Whether Later is open, per section and device.
+  const [, setLaterBump] = useState(0)
+  const laterOpen = section != null && pref.get(`laterOpen.${section.id}`) === '1'
+  function toggleLater() {
+    if (!section) return
+    pref.set(`laterOpen.${section.id}`, laterOpen ? null : '1')
+    setLaterBump((n) => n + 1)
+  }
+
   const counts = countsBySection(allItems, now)
   const totals = totalsBySection(allItems)
   const personal = spaces?.find((s) => s.kind === 'personal')
@@ -94,14 +121,23 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
 
   function select(id: string) { setSelected(id); pref.set('section', id) }
   function toggleRail() { const next = !collapsed; setCollapsed(next); pref.set('railCollapsed', next ? '1' : null) }
-  const toast = (text: string, action?: SnackbarMessage['action']) => setSnack({ id: Date.now(), text, action })
+  const toast = (text: SnackbarMessage['text'], action?: SnackbarMessage['action'], duration?: number) =>
+    setSnack({ id: Date.now(), text, action, duration })
   // One hidden picker for every scan entry point. iOS only opens it from inside the tap that
   // asked, so this is clicked synchronously from the button or menu handler, never from an effect.
   const photoInput = useRef<HTMLInputElement>(null)
   const pickPhoto = () => photoInput.current?.click()
 
   const actions: ItemActions = {
-    toggle: (item) => void notes.toggleItem(item),
+    toggle: async (item) => {
+      if (item.repeatWeeks == null || item.isChecked) { void notes.toggleItem(item); return }
+      // A repeating note isn't checked: it goes to Later and says when it comes back.
+      const before = item.dueAt
+      const next = await notes.doneForNow(item)
+      if (next == null) return
+      toast(<>Repeating note: back in <b>{formatWeeks(item.repeatWeeks)}</b>, on <b>{formatDay(next)}</b>.</>,
+        { label: 'Undo', run: () => void notes.setSchedule(item.id, before, item.repeatWeeks) }, 6000)
+    },
     editText: (item, text) => void notes.updateItem(item.id, { text }),
     delete: async (item) => {
       const removed = await notes.deleteItem(item.id)
@@ -110,12 +146,8 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
     },
     reorder: (id, before, after) => void notes.moveItem(id, before, after),
     openMenu: (item) => setOpen({ kind: 'itemMenu', item }),
-    // The screen's clock, not a fresh Date.now(): a note made due "now" must be due by the clock
-    // the list is split with, or it stays below the divider until the app is reopened. Same as
-    // Android, which passes its hoisted `now` to both.
-    makeActiveNow: (item) => void notes.makeActiveNow(item, now),
-    removeDue: (item) => void notes.removeDue(item),
-    resetTimer: (item) => void notes.resetTimer(item, now),
+    showNow: (item) => setOpen({ kind: 'showNow', item }),
+    editSchedule: (item) => setOpen({ kind: 'timer', item }),
   }
 
   /** After a voice memo: show where the new notes went, and offer to take the whole thing back. */
@@ -154,13 +186,12 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
                 <div class="header-counts">
                   <span class="dot" />
                   <span>{counts.get(section.id)?.open ?? 0} open</span>
-                  {(counts.get(section.id)?.due ?? 0) > 0 && <span class="due-count">· {counts.get(section.id)!.due} due</span>}
                   {status.state !== 'idle' && <span class={`sync-dot ${status.state}`} title={status.state === 'offline' ? 'Offline — changes will sync' : 'Syncing'} />}
                 </div>
               </div>
               <button class="icon-btn" aria-label="Section menu" onClick={() => setOpen({ kind: 'sectionMenu' })}><MoreVert size={22} /></button>
             </header>
-            <ItemList items={items} now={now} actions={actions} fresh={fresh} />
+            <ItemList items={items} now={now} actions={actions} fresh={fresh} laterOpen={laterOpen} onToggleLater={toggleLater} />
             {welcome && (
               <aside class="welcome" aria-label="Welcome">
                 <span aria-hidden="true">👋</span>
@@ -170,7 +201,10 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
               </aside>
             )}
             <Composer key={section.id} section={section}
-              onSubmit={(text, s) => void notes.addItem(section.id, text, s).then((it) => markFresh([it.id]))} onScan={pickPhoto}
+              onSubmit={(text, s) => void notes.addItem(section.id, text, s).then((it) => {
+                markFresh([it.id])
+                if (it.dueAt != null && it.dueAt > Date.now()) toast(<>Added to Later, back on <b>{formatDay(it.dueAt)}</b>.</>)
+              })} onScan={pickPhoto}
               onVoice={(audio) => setOpen({ kind: 'voice', audio })} onVoiceError={(m) => toast(m)} />
           </>
         ) : (
@@ -219,11 +253,27 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
           initialStep={open.step} onDone={(m) => toast(m)} onClose={close} />
       )}
       {open?.kind === 'itemMenu' && (
-        <MenuSheet onClose={close} entries={itemMenu(open.item, moveTargets(open.item), actions, setOpen)} />
+        <MenuSheet onClose={close} entries={itemMenu(open.item, now, moveTargets(open.item), actions, setOpen)} />
       )}
       {open?.kind === 'timer' && (
-        <ScheduleSheet initial={open.item} canClear={open.item.dueAt != null || open.item.repeatWeeks != null} onClose={close}
-          onSet={(s) => void notes.setSchedule(open.item.id, s.dueAt, s.repeatWeeks)} />
+        <ScheduleSheet initial={open.item} subject={open.item.text} canClear={open.item.dueAt != null || open.item.repeatWeeks != null}
+          onClose={close} onSet={(s) => {
+            const wasWaiting = isWaiting(open.item, now)
+            void notes.setSchedule(open.item.id, s.dueAt, s.repeatWeeks).then(() => {
+              // Out of Later by hand: to the top, as Show now does.
+              if (wasWaiting && (s.dueAt == null || s.dueAt <= now)) { void notes.showNow({ ...open.item, ...s }); markFresh([open.item.id]) }
+            })
+            if (s.dueAt != null && s.dueAt > now && !wasWaiting) toast(<>Moved to Later, back on <b>{formatDay(s.dueAt)}</b>.</>)
+          }} />
+      )}
+      {open?.kind === 'showNow' && (
+        <ConfirmSheet title="Show now?" confirm="Show now" danger={false} onClose={close}
+          message={<>
+            <span class="confirm-subject">{open.item.text}</span>
+            It moves to the top of your list today instead of on <b>{formatDay(open.item.dueAt!)}</b>.
+            {open.item.repeatWeeks != null && <> It keeps repeating: when you tick it off, it comes back <b>{formatWeeks(open.item.repeatWeeks)}</b> later.</>}
+          </>}
+          onConfirm={() => { void notes.showNow(open.item); markFresh([open.item.id]) }} />
       )}
       {open?.kind === 'move' && (
         <MoveSheet item={open.item} sections={moveTargets(open.item)} onClose={close}
@@ -265,12 +315,18 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
   )
 }
 
-/** Same entries and order as Android; deliberately no "Edit text" — tapping the text already does it. */
-function itemMenu(item: Item, targets: Section[], actions: ItemActions, setOpen: (o: Open) => void) {
+/**
+ * Same entries and order as Android; deliberately no "Edit text" — tapping the text already does it.
+ * A note in Later can't be ticked (it isn't on the list yet); it offers Show now instead.
+ */
+function itemMenu(item: Item, now: number, targets: Section[], actions: ItemActions, setOpen: (o: Open) => void) {
   const scheduled = item.dueAt != null || item.repeatWeeks != null
+  const waiting = isWaiting(item, now)
   return [
-    { label: item.isChecked ? 'Mark as open' : 'Mark as done', onSelect: () => actions.toggle(item) },
-    { label: scheduled ? 'Edit timer…' : 'Add timer…', onSelect: () => setOpen({ kind: 'timer', item }) },
+    waiting
+      ? { label: 'Show now…', onSelect: () => actions.showNow(item) }
+      : { label: item.isChecked ? 'Mark as open' : 'Mark as done', onSelect: () => actions.toggle(item) },
+    { label: scheduled ? 'Edit schedule…' : 'Schedule…', onSelect: () => setOpen({ kind: 'timer', item }) },
     ...(item.linkUrl ? [{ label: 'Open link', onSelect: () => window.open(item.linkUrl!, '_blank', 'noopener') }] : []),
     ...(targets.length > 0 ? [{ label: 'Move to section…', onSelect: () => setOpen({ kind: 'move', item }) }] : []),
     { label: 'Delete', danger: true, onSelect: () => actions.delete(item) },

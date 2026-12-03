@@ -128,7 +128,6 @@ input, textarea { font-size: max(16px, 1em); }
 .header-name { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .header-counts { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12px; color: var(--on-surface-variant); }
 .dot { width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
-.due-count { color: var(--due); font-weight: 700; }
 .icon-btn { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; color: var(--on-surface-variant); flex: none; }
 .icon-btn:active { background: var(--surface-high); }
 
@@ -140,13 +139,11 @@ input, textarea { font-size: max(16px, 1em); }
 .swipe-bg.left { justify-content: flex-start; }
 .row { position: relative; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: var(--surface);
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; }
-.row.due { background: color-mix(in srgb, var(--due) 7%, var(--surface)); }
-.row.due::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--due); }
 /* Just added on this device: a short light flash — snaps on, holds a beat, fades. On-surface rather
-   than the section accent, so it reads as "new" and never as a section or the due amber; it's
+   than the section accent, so it reads as "new" and never as a section; it's
    near-white in dark mode, and a soft grey in light mode, where white wouldn't show. An inset
    shadow paints over the background but under the content, so it doesn't tint the text and
-   stacks with the due wash. Same curve as Android's ItemRow (FRESH_*). */
+   works on any row. A note coming back from Later gets it too. Same curve as Android's ItemRow (FRESH_*). */
 .row.fresh { animation: fresh .7s ease-out backwards; }
 @keyframes fresh {
   0% { box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--on-surface) 0%, transparent); }
@@ -159,8 +156,7 @@ input, textarea { font-size: max(16px, 1em); }
 .row-text { flex: 1; min-width: 0; min-height: 32px; padding: 6px 0; font-size: 16px; line-height: 24px; letter-spacing: 0.5px;
   overflow-wrap: anywhere; text-align: left; }
 .row.checked .row-text { text-decoration: line-through; color: var(--on-surface-variant); }
-.row.waiting .row-text { color: var(--outline); }
-.row.due:not(.checked) .row-text { font-weight: 600; }
+.row.later .row-text, .row.later .link-title { color: var(--outline); }
 .row-edit { flex: 1; min-width: 0; font-size: 16px; line-height: 24px; letter-spacing: 0.5px; padding: 6px 0; border: 0; outline: 0;
   background: transparent; caret-color: var(--accent); user-select: text; -webkit-user-select: text; }
 .link-row { color: inherit; text-decoration: none; flex: 1; min-width: 0; min-height: 44px; padding: 4px 0; display: flex; align-items: center; gap: 10px; text-align: left; }
@@ -172,20 +168,31 @@ input, textarea { font-size: max(16px, 1em); }
 .link-title { font-size: 16px; line-height: 24px; letter-spacing: 0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row.checked .link-title { text-decoration: line-through; color: var(--on-surface-variant); }
 .link-domain { font-size: 12px; color: var(--on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.glyph-btn { position: relative; flex: none; padding: 5px; border-radius: 50%; font-size: 12px; line-height: 1; }
-.row.due .glyph-btn { background: color-mix(in srgb, var(--due) 20%, transparent); }
+/* Later rows: "Show now" in the tick's place, the same circle so the column stays even. */
+.check.show-now { color: var(--outline); }
+.check.show-now:active { color: var(--accent-ink); }
+/* The schedule icon: drawn at 15 px, tapped at 44; the negative margin keeps the row from growing. */
+.sched { position: relative; flex: none; display: flex; }
+.sched-btn { width: 44px; height: 44px; margin: -6px -10px; border-radius: 22px; display: grid; place-items: center; color: var(--outline); }
+.sched-btn.on, .sched-btn:active { background: var(--surface-high); }
+.sched-btn svg { display: block; }
 .more { width: 30px; height: 30px; border-radius: 15px; flex: none; display: grid; place-items: center; color: var(--outline); }
-.not-due { display: flex; align-items: center; gap: 10px; padding: 14px 16px; font-size: 11px; font-weight: 800;
-  letter-spacing: 0.07em; color: var(--outline); }
-.not-due::before, .not-due::after { content: ''; flex: 1; height: 1px; background: var(--outline-variant); }
+.later-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 16px 16px 10px; font-size: 13px; font-weight: 700;
+  color: var(--outline); letter-spacing: 0.02em; }
+.later-head svg { transition: transform .2s; }
+.later-head.open svg { transform: rotate(90deg); }
+.later-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--surface-high);
+  color: var(--on-surface-variant); font-size: 12px; line-height: 20px; text-align: center; }
+.later-rule { flex: 1; height: 1px; background: var(--outline-variant); }
 
 /* ── Tooltip ── */
-.tooltip { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 10; width: max-content; max-width: 240px;
+.tooltip { position: absolute; right: -4px; bottom: calc(100% + 6px); z-index: 10; width: max-content; max-width: 260px;
   background: var(--surface-highest); color: var(--on-surface); border-radius: 12px; padding: 12px 14px 6px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.2); text-align: left; cursor: default; }
 .tooltip.below { bottom: auto; top: calc(100% + 6px); }
 .tooltip-title { font-size: 14px; font-weight: 600; }
-.tooltip-body { margin-top: 4px; font-size: 13px; color: var(--on-surface-variant); }
+.tooltip-body { margin-top: 4px; font-size: 13px; line-height: 1.4; color: var(--on-surface-variant); }
+.tooltip-body b { color: var(--on-surface); }
 .tooltip .btn.text { margin: 4px -12px 0; font-size: 14px; }
 
 /* ── Composer ── */
@@ -258,6 +265,9 @@ input, textarea { font-size: max(16px, 1em); }
 .chip.on { background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: transparent; }
 .chip input[type=date] { position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0; }
 .repeat { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; font-size: 16px; }
+.schedule-subject { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.schedule-summary { margin: 18px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--surface-high); font-size: 14px; line-height: 1.45; }
+.confirm-subject { display: block; margin-bottom: 8px; color: var(--on-surface); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stepper { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 14px; }
 .stepper button { width: 34px; height: 34px; border-radius: 17px; background: var(--surface-high); font-size: 18px; }
 .switch { position: relative; width: 52px; height: 32px; border-radius: 16px; background: var(--surface-highest); transition: background .15s; }
@@ -349,7 +359,8 @@ input, textarea { font-size: max(16px, 1em); }
 .snackbar { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 84px); z-index: 40; margin: 0 auto;
   max-width: 480px; display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 16px; border-radius: 10px;
   background: #313033; color: #f4eff4; font-size: 14px; box-shadow: 0 4px 12px rgb(0 0 0 / 0.25); animation: rise .2s ease; }
-.snackbar span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Two lines at most: a date sentence ("back in a week, on Thu 10 Dec") mustn't lose its end. */
+.snackbar > span { flex: 1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .snackbar button { color: #d0bcff; font-weight: 600; padding: 8px; }
 .sync-dot { width: 8px; height: 8px; border-radius: 4px; margin: 0 6px; }
 .sync-dot.syncing { background: var(--outline); }

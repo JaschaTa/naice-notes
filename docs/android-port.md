@@ -33,3 +33,36 @@ in Android 1.6.0 on 2026-11-28.
   the top, up while the sheet isn't at full height; otherwise the body scrolls. Sideways moves and
   touches that start in a field are left alone; a drag past 8 px doesn't also click. `GripSheet`
   takes the drag on its grip only, so it needs the same with nested scroll.
+
+## Later and tick-to-repeat (PWA, 2026-12-03, not released yet)
+
+Design and reasoning: `design-mockups/due-05-rethink.html`. **Changes shared logic**, so port it
+with its tests (`pwa/src/data/schedule.test.ts`, the "schedule actions" block in `sync.test.ts`).
+
+- **No due styling.** No amber wash/bar/bold, no "N due" in the header: `countsBySection` returns
+  only `open`. A date is a "show from" date, not a deadline.
+- **"NOT DUE YET" becomes a collapsible "Later · n"** at the foot of the list, sorted by `dueAt`,
+  open state per section and device. Later rows have no tick: an outlined arrow-up circle in its
+  place opens "Show now?" (one-off: "moves to the top today instead of on <date>"; repeating: plus
+  "keeps repeating…"). Show now = `dueAt` null and a sort key above the first note
+  (`Notes.showNow`). ⋮ on a Later note offers "Show now…" instead of "Mark as done".
+- **Ticking a repeating note = done for now** (`Notes.doneForNow`): not checked, `dueAt =
+  nextDueAt(now, repeatWeeks)`; the tick shows for 450 ms, then the snackbar "Repeating note: back
+  in **a week**, on **Thu 10 Dec**." with Undo (restores the old `dueAt`), 6 s. Replaces the
+  tooltip's Reset timer; Make active now / Remove due are gone too.
+- **Coming back goes to the top**, with the new-note flash: when the screen clock passes a note's
+  `dueAt` (`lastLook` per device and account in prefs, first run moves nothing),
+  `Notes.bringBack(lastLook, now)` picks the notes from the database and writes sort keys above the
+  first note in one batch. **Only after a sync that finished after `now`** (request one if needed;
+  offline, don't run): writes are whole rows, and an unpulled copy would undo a tick, delete or
+  edit made elsewhere. The screen also wakes at the next `dueAt` (`nextComeBack`), not only on resume.
+- **Icons instead of emoji**, outlined, 15 px drawn / 44 px tap: Material `repeat` (repeats),
+  `event` (one-off in Later), `history` (one-off that came back). Tapping opens a tooltip in words
+  (`describe` in `pwa/src/ui/ItemList.tsx`, `formatSince`/`formatDay`/`formatWeeks`/`repeatLabel`
+  in `schedule.ts`) with one action, "Edit schedule…".
+- **Schedule sheet** (was Timer): "Show it" Now / Tomorrow / In 1 week / In 2 weeks / In a month /
+  Pick a date…, "Repeat" Never / Every week / Every 2 weeks / Every 4 weeks / Custom… (stepper),
+  and a summary sentence with the date and interval in bold. Repeat with "Now" stores `dueAt`
+  null (was: today). Saving "Now" on a note that came back keeps its past `dueAt`. Menu label
+  "Schedule…"/"Edit schedule…", composer button label "Schedule".
+- Widget: unchanged rule (Later notes excluded), but drop any due styling there too.

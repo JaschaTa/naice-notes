@@ -1,8 +1,9 @@
+import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { displayText, linkDomain } from '../data/display.ts'
 import type { Item } from '../data/model.ts'
-import { formatDueDate, formatDueRelative, isDue, isRecurring, isScheduled, isWaiting } from '../data/schedule.ts'
-import { CheckCircle, LinkIcon, MoreVert, RadioUnchecked } from './icons.tsx'
+import { formatDay, formatSince, formatWeeks, isDue, isWaiting, nextDueAt, repeatLabel, startOfDayIn } from '../data/schedule.ts'
+import { CheckCircle, ChevronRight, EventIcon, HistoryIcon, LinkIcon, MoreVert, RadioUnchecked, RepeatIcon, ShowNowIcon } from './icons.tsx'
 import { useRowGestures } from './useRowGestures.ts'
 
 export interface ItemActions {
@@ -11,23 +12,29 @@ export interface ItemActions {
   delete: (item: Item) => void
   reorder: (id: string, before: Item | null, after: Item | null) => void
   openMenu: (item: Item) => void
-  makeActiveNow: (item: Item) => void
-  removeDue: (item: Item) => void
-  resetTimer: (item: Item) => void
+  /** Ask, then bring a note from Later onto the list. */
+  showNow: (item: Item) => void
+  editSchedule: (item: Item) => void
 }
 
+/** How long a ticked repeating note shows its tick before it goes to Later. */
+const TICK_MS = 450
+
 /**
- * Active notes, then a "NOT DUE YET" divider and the waiting ones — split once, on one `now`, so a
- * row lands in exactly one block. Only the active block can be dragged.
+ * The list, then a collapsible "Later" with the notes still to come — split once, on one `now`,
+ * so a row lands in exactly one place. Later is sorted by the day each note comes back; only the
+ * list above it can be dragged.
  */
-export function ItemList({ items, now, actions, fresh }: {
+export function ItemList({ items, now, actions, fresh, laterOpen, onToggleLater }: {
   items: Item[]; now: number; actions: ItemActions; fresh: ReadonlySet<string>
+  laterOpen: boolean; onToggleLater: () => void
 }) {
   const active = items.filter((i) => !isWaiting(i, now))
-  const waiting = items.filter((i) => isWaiting(i, now))
+  const waiting = items.filter((i) => isWaiting(i, now)).sort((a, b) => a.dueAt! - b.dueAt!)
+  const shownWaiting = laterOpen ? waiting : []
   const { bind, drag, swipe, offsetFor } = useRowGestures({
     ids: active.map((i) => i.id),
-    swipeIds: items.map((i) => i.id),
+    swipeIds: [...active, ...shownWaiting].map((i) => i.id),
     onSwipe: (id) => { const it = items.find((i) => i.id === id); if (it) actions.delete(it) },
     onReorder: (id, to) => {
       // Neighbours within the active block only, so a drag never renumbers the block below.
@@ -43,7 +50,7 @@ export function ItemList({ items, now, actions, fresh }: {
   const scrolledFor = useRef<ReadonlySet<string> | null>(null)
   useEffect(() => {
     if (fresh.size === 0 || scrolledFor.current === fresh) return
-    const first = [...active, ...waiting].find((i) => fresh.has(i.id))
+    const first = [...active, ...shownWaiting].find((i) => fresh.has(i.id))
     if (!first) return
     scrolledFor.current = fresh
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -52,7 +59,7 @@ export function ItemList({ items, now, actions, fresh }: {
   })
 
   const row = (item: Item) => (
-    <Row key={item.id} item={item} now={now} actions={actions} bind={bind(item.id)} fresh={fresh.has(item.id)}
+    <Row key={item.id} item={item} now={now} actions={actions} bind={bind(item.id)} fresh={fresh.has(item.id)} inLater={isWaiting(item, now)}
       dy={offsetFor(item.id)} dragging={drag?.id === item.id} anyDragging={!!drag}
       dx={swipe?.id === item.id ? swipe.dx : 0} />
   )
@@ -60,20 +67,31 @@ export function ItemList({ items, now, actions, fresh }: {
   return (
     <div class="list" ref={listRef}>
       {active.map(row)}
-      {waiting.length > 0 && <div class="not-due">NOT DUE YET</div>}
-      {waiting.map(row)}
+      {waiting.length > 0 && (
+        <button class={laterOpen ? 'later-head open' : 'later-head'} aria-expanded={laterOpen} onClick={onToggleLater}>
+          <ChevronRight />Later<span class="later-count">{waiting.length}</span><span class="later-rule" />
+        </button>
+      )}
+      {shownWaiting.map(row)}
     </div>
   )
 }
 
-function Row({ item, now, actions, bind, dy, dx, dragging, anyDragging, fresh }: {
+function Row({ item, now, actions, bind, dy, dx, dragging, anyDragging, fresh, inLater }: {
   item: Item; now: number; actions: ItemActions; bind: object
-  dy: number; dx: number; dragging: boolean; anyDragging: boolean; fresh: boolean
+  dy: number; dx: number; dragging: boolean; anyDragging: boolean; fresh: boolean; inLater: boolean
 }) {
   const [editing, setEditing] = useState(false)
-  const due = isDue(item, now)
-  const waiting = isWaiting(item, now)
-  const cls = ['row', item.isChecked && 'checked', due && 'due', waiting && 'waiting', dragging && 'dragging', fresh && 'fresh'].filter(Boolean).join(' ')
+  // A ticked repeating note shows its tick for a moment before it goes to Later.
+  const [ticking, setTicking] = useState(false)
+  const checked = item.isChecked || ticking
+  const cls = ['row', checked && 'checked', inLater && 'later', dragging && 'dragging', fresh && 'fresh'].filter(Boolean).join(' ')
+  function tick() {
+    if (item.repeatWeeks == null || item.isChecked) { actions.toggle(item); return }
+    if (ticking) return
+    setTicking(true)
+    setTimeout(() => { setTicking(false); actions.toggle(item) }, TICK_MS)
+  }
   const transform = dx ? `translateX(${dx}px)` : dy ? `translateY(${dy}px)` : undefined
 
   return (
@@ -82,10 +100,15 @@ function Row({ item, now, actions, bind, dy, dx, dragging, anyDragging, fresh }:
       {dx !== 0 && <div class={dx > 0 ? 'swipe-bg left' : 'swipe-bg'}>Delete</div>}
       <div {...bind} class={cls}
         style={{ transform, transition: anyDragging && !dragging ? 'transform .15s' : dx ? 'none' : undefined }}>
-        <button class="check" aria-label={item.isChecked ? 'Mark as open' : 'Mark as done'}
-          style={{ color: item.isChecked ? 'var(--accent)' : 'var(--outline)' }} onClick={() => actions.toggle(item)}>
-          {item.isChecked ? <CheckCircle /> : <RadioUnchecked />}
-        </button>
+        {inLater ? (
+          // Not on the list yet, so nothing to tick: the only thing to do early is bring it onto the list.
+          <button class="check show-now" aria-label="Show now" onClick={() => actions.showNow(item)}><ShowNowIcon /></button>
+        ) : (
+          <button class="check" aria-label={checked ? 'Mark as open' : 'Mark as done'}
+            style={{ color: checked ? 'var(--accent)' : 'var(--outline)' }} onClick={tick}>
+            {checked ? <CheckCircle /> : <RadioUnchecked />}
+          </button>
+        )}
 
         {item.linkUrl ? (
           <LinkContent item={item} />
@@ -95,7 +118,7 @@ function Row({ item, now, actions, bind, dy, dx, dragging, anyDragging, fresh }:
           <button class="row-text" onClick={() => setEditing(true)}>{item.text}</button>
         )}
 
-        {!editing && isScheduled(item) && <ScheduleGlyph item={item} now={now} actions={actions} />}
+        {!editing && !ticking && <ScheduleIcon item={item} now={now} actions={actions} />}
         {!editing && (
           <button class="more" aria-label="More" onClick={() => actions.openMenu(item)}><MoreVert /></button>
         )}
@@ -143,42 +166,60 @@ function LinkContent({ item }: { item: Item }) {
 }
 
 /**
- * ⏳ waiting, 🔁 repeating, ⏰ otherwise — one glyph per state. Tapping shows the date and the
- * one action that state allows.
+ * At most one small icon per row: ↻ if ticking brings the note back, a calendar while a one-off
+ * waits in Later, a history clock once it has come back. Tapping shows in words what that means,
+ * and always the same one action.
  */
-function ScheduleGlyph({ item, now, actions }: { item: Item; now: number; actions: ItemActions }) {
+function ScheduleIcon({ item, now, actions }: { item: Item; now: number; actions: ItemActions }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!open) return
     const close = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
     document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
+    // A tooltip left behind by a scroll would point at the wrong row.
+    const list = ref.current?.closest('.list')
+    const onScroll = () => setOpen(false)
+    list?.addEventListener('scroll', onScroll)
+    return () => { document.removeEventListener('pointerdown', close); list?.removeEventListener('scroll', onScroll) }
   }, [open])
 
   const waiting = isWaiting(item, now)
-  const glyph = waiting ? '⏳' : isRecurring(item) ? '🔁' : '⏰'
-  const title = item.dueAt != null ? `Due ${formatDueRelative(item.dueAt, now)}` : 'Repeating'
-  const repeats = item.repeatWeeks == null ? '' : item.repeatWeeks === 1 ? 'repeats weekly' : `repeats every ${item.repeatWeeks} weeks`
-  const body = [item.dueAt != null ? formatDueDate(item.dueAt) : null, repeats || null].filter(Boolean).join(' · ')
-  const action = waiting
-    ? { label: 'Make active now', run: () => actions.makeActiveNow(item) }
-    : isRecurring(item)
-      ? { label: 'Reset timer', run: () => actions.resetTimer(item) }
-      : { label: 'Remove due', run: () => actions.removeDue(item) }
-  // Near the top of the screen there's no room above the glyph.
-  const below = open && (ref.current?.getBoundingClientRect().top ?? 999) < 160
+  const cameBack = !waiting && !item.isChecked && isDue(item, now)
+  if (item.repeatWeeks == null && !waiting && !cameBack) return null
+  const icon = item.repeatWeeks != null ? <RepeatIcon /> : waiting ? <EventIcon /> : <HistoryIcon />
+  const { title, lines } = describe(item, now)
+  // Near the top of the screen there's no room above the icon.
+  const below = open && (ref.current?.getBoundingClientRect().top ?? 999) < 200
 
   return (
-    <span ref={ref} style={{ position: 'relative' }}>
-      <button class="glyph-btn" aria-label={title} aria-expanded={open} onClick={() => setOpen(!open)}>{glyph}</button>
+    <span ref={ref} class="sched">
+      <button class={open ? 'sched-btn on' : 'sched-btn'} aria-label={title} aria-expanded={open} onClick={() => setOpen(!open)}>{icon}</button>
       {open && (
         <div class={below ? 'tooltip below' : 'tooltip'} role="tooltip">
           <div class="tooltip-title">{title}</div>
-          {body && <div class="tooltip-body">{body}</div>}
-          <button class="btn text" onClick={() => { setOpen(false); action.run() }}>{action.label}</button>
+          {lines.map((l, n) => <div key={n} class="tooltip-body">{l}</div>)}
+          <button class="btn text" onClick={() => { setOpen(false); actions.editSchedule(item) }}>Edit schedule…</button>
         </div>
       )}
     </span>
   )
+}
+
+function describe(item: Item, now: number): { title: string; lines: ComponentChildren[] } {
+  const repeat = item.repeatWeeks
+  if (isWaiting(item, now)) {
+    const days = Math.round((startOfDayIn(item.dueAt!, 0) - startOfDayIn(now, 0)) / 86_400_000)
+    const when = days === 1 ? 'tomorrow' : `in ${days} days`
+    if (repeat != null) return { title: repeatLabel(repeat), lines: [<>Back on <b>{formatDay(item.dueAt!)}</b> ({when}), at the top of your list.</>] }
+    return days === 1
+      ? { title: 'Back tomorrow', lines: ['At the top of your list.'] }
+      : { title: `Back on ${formatDay(item.dueAt!)}`, lines: [`In ${days} days, at the top of your list.`] }
+  }
+  const back = item.dueAt != null && !item.isChecked ? formatSince(item.dueAt, now) : null
+  if (repeat == null) return { title: `Back on your list ${back}`, lines: [] }
+  const lines: ComponentChildren[] = []
+  if (back) lines.push(`On your list ${back === 'today' ? 'since today' : back}.`)
+  lines.push(<>When you tick it off, it comes back in <b>{formatWeeks(repeat)}</b>, on <b>{formatDay(nextDueAt(now, repeat))}</b>.</>)
+  return { title: repeatLabel(repeat), lines }
 }

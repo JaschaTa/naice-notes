@@ -6,7 +6,7 @@ import { RemoteError, type Remote } from './remote.ts'
 import { Sharing, type SharingRemote } from './sharing.ts'
 import { Store } from './store.ts'
 import { SyncEngine } from './sync.ts'
-import { isDue, isWaiting } from './schedule.ts'
+import { isWaiting, nextDueAt } from './schedule.ts'
 
 // ── An in-memory server with the same rules as the Postgres schema ──
 
@@ -476,18 +476,68 @@ describe('ordering', () => {
 })
 
 describe('schedule actions', () => {
-  it('"Make active now" is due by the clock the screen judges with, even an older one', async () => {
+  it('"Show now" puts a Later note on the list at once, at the top, repeat kept', async () => {
     const server = new FakeServer()
     server.addSpace('home', 'shared', 'alice')
     const a = await device(server, 'alice')
     const s = await a.notes.addSection('home', 'G')
     const screenNow = Date.now() - 5 * 60_000 // the screen read its clock five minutes ago
-    const item = await a.notes.addItem(s.id, 'later', { dueAt: screenNow + 86_400_000 })
+    const item = await a.notes.addItem(s.id, 'later', { dueAt: screenNow + 86_400_000, repeatWeeks: 2 })
+    await a.notes.addItem(s.id, 'on top')
     expect(isWaiting(item, screenNow)).toBe(true)
-    await a.notes.makeActiveNow(item, screenNow)
-    const after = (await a.notes.items(s.id))[0]
-    expect(isWaiting(after, screenNow)).toBe(false)
-    expect(isDue(after, screenNow)).toBe(true)
+    await a.notes.showNow(item)
+    const [first] = await a.notes.items(s.id)
+    expect([first.id, isWaiting(first, screenNow), first.repeatWeeks]).toEqual([item.id, false, 2])
+  })
+
+  it('ticking a repeating note sends it to Later, one interval out, unchecked', async () => {
+    const server = new FakeServer()
+    server.addSpace('home', 'shared', 'alice')
+    const a = await device(server, 'alice')
+    const s = await a.notes.addSection('home', 'G')
+    const at = Date.now()
+    const item = await a.notes.addItem(s.id, 'water plants', { dueAt: at - 86_400_000, repeatWeeks: 1 })
+    const next = await a.notes.doneForNow(item, at)
+    const [after] = await a.notes.items(s.id)
+    expect([after.isChecked, after.dueAt, next, isWaiting(after, at)]).toEqual([false, nextDueAt(at, 1), nextDueAt(at, 1), true])
+  })
+
+  it('notes that came back go above everything else, most recent first; others stay put', async () => {
+    const server = new FakeServer()
+    server.addSpace('home', 'shared', 'alice')
+    const a = await device(server, 'alice')
+    const s = await a.notes.addSection('home', 'G')
+    await a.notes.addItem(s.id, 'came back earlier', { dueAt: 100 })
+    await a.notes.addItem(s.id, 'back 1', { dueAt: 300 })
+    await a.notes.addItem(s.id, 'still waiting', { dueAt: 900 })
+    await a.notes.addItem(s.id, 'back 2', { dueAt: 400 })
+    await a.notes.addItem(s.id, 'plain')
+    const ids = await a.notes.bringBack(200, 500)
+    expect(ids.length).toBe(2)
+    expect(await texts(a.notes, s.id)).toEqual(['back 2', 'back 1', 'plain', 'still waiting', 'came back earlier'])
+  })
+
+  it("coming back doesn't undo a tick or delete made on another device while this one was closed", async () => {
+    const server = new FakeServer()
+    server.addSpace('home', 'shared', 'alice', 'bob')
+    const a = await device(server, 'alice')
+    const b = await device(server, 'bob')
+    const s = await a.notes.addSection('home', 'G')
+    const ticked = await a.notes.addItem(s.id, 'ticked elsewhere', { dueAt: 300 })
+    const deleted = await a.notes.addItem(s.id, 'deleted elsewhere', { dueAt: 300 })
+    await a.engine.sync()
+    await b.engine.sync()
+    // Bob's phone is closed; Alice ticks one note and deletes the other.
+    await a.notes.toggleItem(ticked)
+    await a.notes.deleteItem(deleted.id)
+    await a.engine.sync()
+    // Bob opens after the date: the app pulls first, then brings back what is still open.
+    await b.engine.sync()
+    expect(await b.notes.bringBack(200, 500)).toEqual([])
+    await b.engine.sync()
+    await a.engine.sync()
+    const left = await a.notes.items(s.id)
+    expect(left.map((i) => [i.text, i.isChecked])).toEqual([['ticked elsewhere', true]])
   })
 })
 

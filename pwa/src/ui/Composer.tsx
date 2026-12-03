@@ -208,7 +208,7 @@ export function Composer({ section, onSubmit, onScan, onVoice, onVoiceError }: {
           )
         ) : (
           <>
-            <button key="timer" type="button" class={armed ? 'tool armed' : 'tool'} aria-label="Timer" aria-pressed={armed}
+            <button key="timer" type="button" class={armed ? 'tool armed' : 'tool'} aria-label="Schedule" aria-pressed={armed}
               onClick={() => setTimerOpen(true)}><DateRange /></button>
             <button key="scan" type="button" class="tool" aria-label="Scan recipe" onClick={onScan}><Camera /></button>
           </>

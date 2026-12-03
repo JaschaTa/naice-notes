@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Naice Notes — Due 5: Rethink (Later + tick-to-repeat)</title>
+<style>
+  :root {
+    --surface: #ffffff; --surface-high: #ebe9ee; --surface-highest: #e3e1e6;
+    --on-surface: #1b1b1f; --on-surface-variant: #46464f; --outline: #777680; --outline-variant: #c7c5d0;
+    --error: #ba1a1a; --due: #ffb300; --armed: #4caf50; --accent: #f0806a; --accent-ink: #d4503a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 20px 60px; background: #e9e7ec; color: var(--on-surface);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+  h1 { margin: 0 auto 6px; max-width: 1240px; font-size: 26px; letter-spacing: -0.5px; }
+  .lead { margin: 0 auto 28px; max-width: 1240px; color: var(--on-surface-variant); font-size: 15px; line-height: 1.5; }
+  .stage { display: flex; flex-wrap: wrap; gap: 36px; justify-content: center; align-items: flex-start; max-width: 1240px; margin: 0 auto; }
+  .col { width: 390px; }
+  .col h2 { margin: 0 0 4px; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--outline); }
+  .col .cap { margin: 0 0 12px; font-size: 13px; color: var(--on-surface-variant); min-height: 36px; }
+  .notes { width: 380px; font-size: 14px; line-height: 1.55; }
+  .notes h3 { margin: 22px 0 6px; font-size: 15px; }
+  .notes h3:first-child { margin-top: 0; }
+  .notes ol, .notes ul { margin: 0; padding-left: 20px; }
+  .notes li { margin-bottom: 6px; }
+  .notes code { font-size: 12.5px; background: #fff; padding: 1px 4px; border-radius: 4px; }
+  .notes .q { background: #fff; border-radius: 12px; padding: 12px 14px; margin-top: 10px; }
+
+  /* ── phone ── */
+  .phone { position: relative; width: 390px; height: 780px; background: var(--surface); border-radius: 40px; overflow: hidden;
+    box-shadow: 0 20px 60px rgb(0 0 0 / .18), 0 0 0 8px #1b1b1f; display: flex; flex-direction: column; }
+  .status { height: 44px; flex: none; }
+  .header { display: flex; align-items: center; gap: 10px; padding: 0 14px 10px; border-bottom: 1px solid var(--outline-variant); }
+  .tile { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; font-size: 19px; background: #fde4dd; flex: none; }
+  .hname { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.5px; }
+  .hcounts { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 12px; color: var(--on-surface-variant); }
+  .dot { width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
+  .due-count { color: var(--due); font-weight: 700; }
+  .list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
+
+  .row { position: relative; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; min-height: 44px; background: var(--surface);
+    transition: opacity .25s, max-height .3s, min-height .3s; }
+  .check { width: 32px; height: 32px; flex: none; display: grid; place-items: center; color: var(--outline); }
+  .check svg { width: 22px; height: 22px; }
+  .row.checked .check { color: var(--accent); }
+  .text { flex: 1; min-width: 0; padding: 10px 0; font-size: 16px; line-height: 22px; letter-spacing: .3px; text-align: left; }
+  .row.checked .text { text-decoration: line-through; color: var(--on-surface-variant); }
+  .more { width: 30px; height: 30px; border-radius: 15px; flex: none; display: grid; place-items: center; color: var(--outline); }
+  .more svg, .rep svg { display: block; }
+  /* Drawn at 15 px, tapped at 44 px: the negative margin keeps the row from growing. */
+  .rep { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -8px; border-radius: 22px; color: var(--outline); }
+  .rep:active { background: var(--surface-high); }
+  .when { flex: none; font-size: 13px; color: var(--outline); display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 10px; }
+  .when:active { background: var(--surface-high); }
+
+  /* before-frame only */
+  .row.due { background: color-mix(in srgb, var(--due) 7%, var(--surface)); }
+  .row.due::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--due); }
+  .row.due .text { font-weight: 600; }
+  .row.waiting .text { color: var(--outline); }
+  .glyph { flex: none; padding: 5px; border-radius: 50%; font-size: 12px; line-height: 1; }
+  .row.due .glyph { background: color-mix(in srgb, var(--due) 20%, transparent); }
+  .not-due { display: flex; align-items: center; gap: 10px; padding: 14px 16px; font-size: 11px; font-weight: 800; letter-spacing: .07em; color: var(--outline); }
+  .not-due::before, .not-due::after { content: ''; flex: 1; height: 1px; background: var(--outline-variant); }
+  .tooltip { position: absolute; right: 44px; top: 40px; z-index: 5; width: max-content; max-width: 240px; background: var(--surface-highest);
+    border-radius: 12px; padding: 12px 14px 8px; box-shadow: 0 4px 16px rgb(0 0 0 / .2); }
+  .tooltip b { font-size: 14px; } .tooltip div { margin-top: 4px; font-size: 13px; color: var(--on-surface-variant); }
+  .tooltip .act { margin-top: 8px; color: var(--accent-ink); font-weight: 600; font-size: 14px; }
+  .pin { position: absolute; width: 20px; height: 20px; border-radius: 10px; background: var(--error); color: #fff; font-size: 11px; font-weight: 800;
+    display: grid; place-items: center; z-index: 6; box-shadow: 0 0 0 2px #fff; }
+
+  /* after-frame */
+  .tip { position: absolute; z-index: 25; width: max-content; max-width: 260px; background: var(--surface-highest); color: var(--on-surface);
+    border-radius: 12px; padding: 12px 14px 4px; box-shadow: 0 4px 16px rgb(0 0 0 / .2); font-size: 13px; line-height: 1.4; }
+  .tip b.t { display: block; font-size: 14px; margin-bottom: 4px; }
+  .tip p { margin: 0 0 4px; color: var(--on-surface-variant); }
+  .tip p b { color: var(--on-surface); }
+  .tip button { margin: 2px -8px 0; padding: 8px; color: var(--accent-ink); font-weight: 600; font-size: 14px; }
+  .rep.on { background: var(--surface-high); }
+  .row.fresh { animation: fresh 1.4s ease-out backwards; }
+  @keyframes fresh {
+    0% { box-shadow: inset 0 0 0 100vmax rgb(27 27 31 / 0); }
+    7%, 30% { box-shadow: inset 0 0 0 100vmax rgb(27 27 31 / .14); }
+    100% { box-shadow: inset 0 0 0 100vmax rgb(27 27 31 / 0); }
+  }
+  .row.leaving { opacity: 0; }
+  .later-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 16px 16px 10px; font-size: 13px; font-weight: 700;
+    color: var(--outline); letter-spacing: .02em; }
+  .later-head svg { transition: transform .2s; }
+  .later-head.open svg { transform: rotate(90deg); }
+  .later-head .n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--surface-high); color: var(--on-surface-variant);
+    font-size: 12px; line-height: 20px; text-align: center; transition: transform .2s; }
+  .later-head .n.bump { transform: scale(1.35); background: color-mix(in srgb, var(--accent) 30%, var(--surface-high)); }
+  .later-head .rule { flex: 1; height: 1px; background: var(--outline-variant); }
+  .row.later .text { color: var(--outline); }
+  .row.later .check.up { color: var(--outline); }
+  .row.later .check.up:active { color: var(--accent-ink); }
+  .sheet .body { margin: 8px 0 0; font-size: 15px; line-height: 1.45; color: var(--on-surface-variant); }
+
+  .composer { margin: 8px 10px 22px; border-radius: 14px; border: 1.5px solid var(--outline-variant); }
+  .composer:focus-within { border-color: var(--accent); }
+  .composer input { display: block; width: 100%; padding: 11px 14px 3px; font-size: 16px; border: 0; outline: 0; background: transparent; }
+  .tools { display: flex; align-items: center; gap: 6px; padding: 2px 6px 6px; }
+  .tool { height: 36px; min-width: 36px; padding: 0 8px; border-radius: 10px; display: flex; align-items: center; gap: 6px; color: var(--on-surface-variant); font-size: 13px; }
+  .tool.armed { background: color-mix(in srgb, var(--armed) 16%, transparent); color: #2e7d32; font-weight: 600; }
+  .tools .grow { flex: 1; }
+
+  .snack { position: absolute; left: 12px; right: 12px; bottom: 100px; z-index: 20; display: flex; align-items: center; gap: 12px;
+    background: #313034; color: #f3eff4; border-radius: 10px; padding: 12px 8px 12px 16px; font-size: 14px;
+    transform: translateY(20px); opacity: 0; pointer-events: none; transition: .2s; }
+  .snack.show { transform: none; opacity: 1; pointer-events: auto; }
+  .snack span { flex: 1; }
+  .snack button { color: #ffb4a3; font-weight: 700; padding: 6px 10px; }
+
+  .scrim { position: absolute; inset: 0; z-index: 30; background: rgb(0 0 0 / .32); display: flex; align-items: flex-end; }
+  .sheet { width: 100%; background: var(--surface); border-radius: 20px 20px 0 0; padding: 10px 20px 28px; }
+  .grip { width: 36px; height: 5px; border-radius: 3px; background: var(--outline-variant); margin: 0 auto 12px; }
+  .sheet h4 { margin: 0 0 2px; font-size: 20px; font-weight: 600; }
+  .sheet .for { margin: 0 0 4px; font-size: 14px; color: var(--on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .label { margin: 18px 0 8px; font-size: 11px; font-weight: 800; letter-spacing: .07em; color: var(--outline); text-transform: uppercase; }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+  .chip { position: relative; padding: 7px 13px; border-radius: 8px; border: 1px solid var(--outline-variant); font-size: 14px; font-weight: 500; }
+  .chip.on { background: color-mix(in srgb, var(--accent) 20%, transparent); border-color: transparent; }
+  .chip input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+  .stepper { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 14px; }
+  .stepper button { width: 32px; height: 32px; border-radius: 16px; background: var(--surface-high); font-size: 18px; }
+  .summary { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: var(--surface-high); font-size: 14px; line-height: 1.45; }
+  .actions { display: flex; gap: 4px; margin-top: 16px; }
+  .actions .grow { flex: 1; }
+  .btn { padding: 10px 12px; border-radius: 20px; font-size: 15px; font-weight: 600; color: var(--accent-ink); }
+  .btn.danger { color: var(--error); }
+  .btn.filled { background: var(--accent); color: #fff; padding: 10px 18px; }
+  .menu-item { display: block; width: 100%; padding: 14px 4px; font-size: 16px; text-align: left; border-bottom: 1px solid var(--surface-high); }
+  .menu-item:last-child { border-bottom: 0; }
+  .menu-item.danger { color: var(--error); }
+  .menu-item small { color: var(--outline); font-size: 13px; margin-left: 6px; }
+
+  .clock { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 13px; }
+  .clock button { white-space: nowrap; padding: 6px 12px; border-radius: 8px; background: #fff; font-weight: 600; font-size: 13px; box-shadow: 0 1px 2px rgb(0 0 0 / .1); }
+  .clock b { min-width: 140px; }
+</style>
+</head>
+<body>
+
+<h1>Due & repeat, rethought</h1>
+<p class="lead">A date only decides <em>when a note shows up</em>, not that it's urgent. Once it's back it looks like any other note.
+A repeating note is ticked off like any other note, and coming back is what ticking does. Left: today's build. Middle: the proposal, clickable.
+Tick things, open <b>Later</b>, use ⋮ and the calendar button, and step the clock forward to watch notes come back.</p>
+
+<div class="stage">
+
+  <!-- ───────────── BEFORE ───────────── -->
+  <div class="col">
+    <h2>Today (v1.10.1)</h2>
+    <p class="cap">Static. The red numbers refer to the problems in the notes on the right.</p>
+    <div class="phone">
+      <div class="status"></div>
+      <div class="header">
+        <div class="tile">🏠</div>
+        <div><p class="hname">Home</p><div class="hcounts"><span class="dot"></span>4 open <span class="due-count">· 2 due</span></div></div>
+      </div>
+      <div class="list" style="position:relative">
+        <div class="pin" style="left:4px;top:56px">1</div>
+        <div class="pin" style="right:70px;top:50px">2</div>
+        <div class="pin" style="left:4px;top:144px">3</div>
+        <div class="pin" style="right:40px;top:226px">4</div>
+        <div class="row"><span class="check">○</span><span class="text">Call the plumber</span><span class="more">⋮</span></div>
+        <div class="row due" style="position:relative"><span class="check">○</span><span class="text">Water the plants</span><span class="glyph">🔁</span><span class="more">⋮</span>
+          <div class="tooltip"><b>Due today</b><div>3 Dec 2026 · repeats weekly</div><div class="act">Reset timer</div></div></div>
+        <div class="row due"><span class="check">○</span><span class="text">Descale coffee machine</span><span class="glyph">🔁</span><span class="more">⋮</span></div>
+        <div class="row checked due"><span class="check" style="color:var(--accent)">●</span><span class="text">Clean the fridge</span><span class="glyph">🔁</span><span class="more">⋮</span></div>
+        <div class="row"><span class="check">○</span><span class="text">Buy birthday card</span><span class="more">⋮</span></div>
+        <div class="not-due">NOT DUE YET</div>
+        <div class="row waiting"><span class="check">○</span><span class="text">Wash the car</span><span class="glyph">⏳</span><span class="more">⋮</span></div>
+        <div class="row waiting"><span class="check">○</span><span class="text">Book dentist</span><span class="glyph">⏳</span><span class="more">⋮</span></div>
+        <div class="row waiting"><span class="check">○</span><span class="text">Change toothbrush heads</span><span class="glyph">⏳</span><span class="more">⋮</span></div>
+      </div>
+      <div class="composer"><input placeholder="Add a note" disabled /><div class="tools"><span class="tool">📅</span><span class="grow"></span></div></div>
+    </div>
+  </div>
+
+  <!-- ───────────── AFTER ───────────── -->
+  <div class="col">
+    <h2>Proposal (clickable)</h2>
+    <div class="clock"><b id="today"></b><button id="nextDay">+1 day ›</button><button id="nextWeek">+1 week ››</button><button id="reset">Reset</button></div>
+    <div class="phone" id="phone">
+      <div class="status"></div>
+      <div class="header">
+        <div class="tile">🏠</div>
+        <div><p class="hname">Home</p><div class="hcounts"><span class="dot"></span><span id="openCount"></span></div></div>
+      </div>
+      <div class="list" id="list"></div>
+      <form class="composer" id="composer">
+        <input id="composerInput" placeholder="Add a note" autocomplete="off" />
+        <div class="tools">
+          <button type="button" class="tool" id="calBtn" aria-label="Schedule"></button>
+          <span class="grow"></span>
+        </div>
+      </form>
+      <div class="snack" id="snack"><span id="snackText"></span><button id="snackUndo">Undo</button></div>
+      <div id="overlay"></div>
+    </div>
+  </div>
+
+  <!-- ───────────── NOTES ───────────── -->
+  <div class="notes">
+    <h3>What's wrong today</h3>
+    <ol>
+      <li><b>Amber says "urgent" when it means "back".</b> The date is really a <em>show from</em> date: the note is hidden until then.
+        Once it's back it's an ordinary note, so the wash, bar, bold text and amber "2 due" count are alarm colours on something that isn't late.
+        Painting the important rows also makes your plain notes look less important.</li>
+      <li><b>Ticking a repeating note doesn't finish it.</b> Every other app treats ticking as "done, see you next time".
+        Here you have to find 🔁 → <i>Reset timer</i> in a popover, which nobody would guess.</li>
+      <li><b>Ticked repeats are fragile.</b> A ticked repeating note stays ticked, and <i>Clear checked</i> deletes it, repeat and all.
+        When it comes back it's still ticked.</li>
+      <li><b>Three glyphs, three single-action popovers</b> (⏰ ⏳ 🔁 → <i>Remove due / Make active now / Reset timer</i>). Different actions for
+        what looks like the same tap, in words the rest of the app doesn't use ("timer", "due", "active").</li>
+    </ol>
+
+    <h3>How the big apps do it</h3>
+    <ul>
+      <li><b>OmniFocus</b> splits the two meanings: a <i>defer</i> date greys a task out until it's available, and only a <i>due</i> date
+        gets amber (due soon) and red (overdue).</li>
+      <li><b>Things</b> uses <i>When</i> (the date it shows up in Today, with no colour) and a separate optional <i>Deadline</i> (red flag).
+        Repeats can be fixed or <i>after completion</i>.</li>
+      <li><b>Todoist</b>: completing a recurring task <em>is</em> how you move to the next date. <code>every</code> follows the calendar,
+        <code>every!</code> counts from when you completed it. That's our model too.</li>
+      <li><b>Gmail snooze</b> (closest in spirit): a snoozed mail goes away and comes back <em>at the top</em>, looking like new mail.</li>
+    </ul>
+    <p>Our date is a defer/When/snooze date in all but name, so it gets the quiet treatment.</p>
+
+    <h3>The proposal</h3>
+    <ol>
+      <li><b>No due styling at all.</b> A note that comes back goes <b>to the top</b> with the same short flash a newly added note gets,
+        then it's ordinary, apart from a small grey icon. Tapping it says how long it's been back ("since Tue"), which for a
+        repeating chore is a gentle "how overdue". The header has one count. (Use +1 day to see "Return library books" come back.)</li>
+      <li><b>"Not due yet" becomes a collapsed <i>Later · 3</i></b> at the foot of the list. Open it to see the notes, greyed, sorted by
+        the date they come back. <b>Notes in Later can't be ticked</b>: they aren't on the list yet.
+        In the tick's place they have <b>⬆ Show now</b>, which asks first and says what happens to a repeating note. Then tick it as usual.</li>
+      <li><b>Ticking a repeating note is "done for now".</b> The tick shows, the note slides into Later, and you get
+        "Repeating note: back in <b>a week</b>, on <b>Thu 10 Dec</b>." with Undo, shown for 6 s. It never stays ticked, so <i>Clear checked</i> can't delete it.</li>
+      <li><b>At most one quiet icon per row</b>: ↻ if it repeats (ticking brings it back), otherwise a history clock if it came back from Later.
+        Tapping it shows a tooltip with what it means in words, and always the same single action, <i>Edit schedule…</i>.
+        Rows in Later work the same way (↻ or a calendar), and their tooltip says when the note comes back. Later is sorted by that date.</li>
+      <li><b>One sheet, plain words:</b> <i>Show it</i> (Now / Tomorrow / In 1 week / …) and <i>Repeat</i> (Never / Weekly / Every 2 weeks / …),
+        plus a sentence saying what will happen. "Timer" and "due" leave the vocabulary. ⋮ shows <i>Schedule…</i> and, in Later, <i>Show now</i>.</li>
+    </ol>
+
+    <h3>Open questions</h3>
+    <div class="q"><b>Do you ever need a real deadline?</b> ("Tax return by 31 Jul", which should get louder when it's late.) If so, it's a
+      second, optional date with red for overdue, like Things' Deadline. I'd leave it out until something actually needs it.</div>
+    <div class="q"><b>Moving to the top needs a write.</b> Whichever client sees the note come back first gives it a new sort key above the first
+      row. Both clients would pick "top", so a race is harmless, but it is a sync-visible change and touches the sync contract.</div>
+    <div class="q"><b>Weeks only?</b> The model stores <code>repeatWeeks</code>. "Every 3 days" or "monthly on the 1st" would need a schema and
+      sync-contract change. I'd keep weeks for now.</div>
+  </div>
+</div>
+
+<script>
+const ICON = {
+  unchecked: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z"/></svg>',
+  checked: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>',
+  more: '<svg width="20" height="20" viewBox="0 0 24 24"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>',
+  repeat: '<svg width="15" height="15" viewBox="0 0 24 24"><path fill="currentColor" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 20c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8m0 2c5.52 0 10-4.48 10-10S17.52 2 12 2 2 6.48 2 12s4.48 10 10 10zm-1-10v4h2v-4h3l-4-4-4 4h3z"/></svg>',
+  history: '<svg width="15" height="15" viewBox="0 0 24 24"><path fill="currentColor" d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>',
+  event: '<svg width="15" height="15" viewBox="0 0 24 24"><path fill="currentColor" d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10zM5 8V6h14v2H5zm7 5h5v5h-5z"/></svg>',
+  clock: '<svg width="15" height="15" viewBox="0 0 24 24"><path fill="currentColor" d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>',
+  chevron: '<svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>',
+  cal: '<svg width="20" height="20" viewBox="0 0 24 24"><path fill="currentColor" d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11z"/></svg>',
+}
+const BASE = new Date(2026, 11, 3) // Thu 3 Dec 2026, "today" at start
+const dateOf = (d) => new Date(BASE.getFullYear(), BASE.getMonth(), BASE.getDate() + d)
+const fmt = (d) => dateOf(d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+const short = (d, today) => d - today === 1 ? 'Tomorrow' : dateOf(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+/** How long a note has been back on the list: "today", "since yesterday", "since Tue", "since 24 Nov". */
+const since = (d, today) => {
+  const ago = today - d
+  if (ago === 0) return 'today'
+  if (ago === 1) return 'since yesterday'
+  if (ago < 7) return 'since ' + dateOf(d).toLocaleDateString('en-GB', { weekday: 'short' })
+  return 'since ' + dateOf(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+}
+const weeks = (n) => n === 1 ? 'a week' : `${n} weeks`
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+// showFrom: day number (0 = Thu 3 Dec) or null. A note with showFrom > today is in Later.
+const SEED = [
+  { id: 1, text: 'Call the plumber', showFrom: null, repeat: null, checked: false },
+  { id: 2, text: 'Water the plants', showFrom: 0, repeat: 1, checked: false },
+  { id: 3, text: 'Descale coffee machine', showFrom: -2, repeat: 4, checked: false },
+  { id: 4, text: 'Buy birthday card', showFrom: null, repeat: null, checked: false },
+  { id: 5, text: 'Return library books', showFrom: 1, repeat: null, checked: false },
+  { id: 6, text: 'Wash the car', showFrom: 4, repeat: 2, checked: false },
+  { id: 7, text: 'Book dentist', showFrom: 11, repeat: null, checked: false },
+  { id: 8, text: 'Change toothbrush heads', showFrom: 20, repeat: 8, checked: false },
+]
+let items, today, laterOpen, fresh, composerSchedule, nextId
+function init() {
+  items = SEED.map((i) => ({ ...i })); today = 0; laterOpen = false; fresh = new Set(); composerSchedule = { from: null, repeat: null }; nextId = 100
+  render()
+}
+
+const isLater = (i) => i.showFrom != null && i.showFrom > today
+const $ = (id) => document.getElementById(id)
+
+function render() {
+  $('today').textContent = `Today: ${fmt(today)}`
+  const active = items.filter((i) => !isLater(i))
+  const later = items.filter(isLater).sort((a, b) => a.showFrom - b.showFrom)
+  $('openCount').textContent = `${active.filter((i) => !i.checked).length} open`
+
+  let html = active.map((i) => rowHtml(i, false)).join('')
+  if (later.length) {
+    html += `<button class="later-head ${laterOpen ? 'open' : ''}" data-act="toggleLater">${ICON.chevron}Later <span class="n" id="laterN">${later.length}</span><span class="rule"></span></button>`
+    if (laterOpen) html += later.map((i) => rowHtml(i, true)).join('')
+  }
+  closeTip()
+  $('list').innerHTML = html
+  fresh.clear()
+
+  const s = composerSchedule, armed = s.from != null || s.repeat != null
+  $('calBtn').className = armed ? 'tool armed' : 'tool'
+  $('calBtn').innerHTML = ICON.cal + (armed ? [s.from != null ? short(today + s.from, today) : null, s.repeat ? '↻ ' + (s.repeat === 1 ? 'weekly' : s.repeat + 'w') : null].filter(Boolean).join(' · ') : '')
+}
+
+function rowHtml(i, inLater) {
+  const cls = ['row', i.checked && 'checked', inLater && 'later', fresh.has(i.id) && 'fresh'].filter(Boolean).join(' ')
+  const meta = inLater
+    ? `<button class="rep" data-act="tip" data-id="${i.id}" aria-label="Back on ${fmt(i.showFrom)}">${i.repeat ? ICON.repeat : ICON.event}</button>`
+    : i.repeat ? `<button class="rep" data-act="tip" data-id="${i.id}" aria-label="Repeats every ${weeks(i.repeat)}">${ICON.repeat}</button>`
+    : i.showFrom != null && !i.checked ? `<button class="rep" data-act="tip" data-id="${i.id}" aria-label="Back on your list ${since(i.showFrom, today)}">${ICON.history}</button>`
+    : ''
+  return `<div class="${cls}" data-row="${i.id}">
+    ${inLater ? `<button class="check up" data-act="showNow" data-id="${i.id}" aria-label="Show now">${ICON.up}</button>`
+      : `<button class="check" data-act="tick" data-id="${i.id}">${i.checked ? ICON.checked : ICON.unchecked}</button>`}
+    <span class="text">${esc(i.text)}</span>${meta}
+    <button class="more" data-act="menu" data-id="${i.id}">${ICON.more}</button></div>`
+}
+
+// ── actions ──
+let snackTimer
+function snack(text, undo) {
+  $('snackText').innerHTML = text
+  $('snack').classList.add('show')
+  $('snackUndo').onclick = () => { undo(); $('snack').classList.remove('show'); render() }
+  clearTimeout(snackTimer); snackTimer = setTimeout(() => $('snack').classList.remove('show'), 6000)
+}
+const snapshot = () => JSON.parse(JSON.stringify({ items, laterOpen }))
+const restore = (s) => { items = s.items; laterOpen = s.laterOpen }
+
+function tick(item) {
+  if (!item.repeat) {
+    // One-off: ordinary tick. Later rows have no tick, so this is always a note on the list.
+    item.checked = !item.checked
+    render(); return
+  }
+  // Repeating: done for this round. Show the tick, then slide it into Later.
+  const before = snapshot()
+  const rowEl = document.querySelector(`[data-row="${item.id}"]`)
+  rowEl.classList.add('checked'); rowEl.querySelector('.check').innerHTML = ICON.checked
+  setTimeout(() => {
+    rowEl.classList.add('leaving')
+    setTimeout(() => {
+      item.showFrom = today + item.repeat * 7
+      item.checked = false
+      render()
+      const n = $('laterN'); if (n) { n.classList.add('bump'); setTimeout(() => n.classList.remove('bump'), 350) }
+      snack(`Repeating note: back in <b>${weeks(item.repeat)}</b>, on <b>${fmt(item.showFrom)}</b>.`, () => restore(before))
+    }, 250)
+  }, 450)
+}
+
+/** Time passes: notes whose day has come go to the top, with the "new" flash. */
+function advance(days) {
+  const from = today; today += days
+  const back = items.filter((i) => i.showFrom != null && i.showFrom > from && i.showFrom <= today)
+  items = [...back, ...items.filter((i) => !back.includes(i))]
+  back.forEach((i) => fresh.add(i.id))
+  render()
+  if (back.length) $('list').scrollTop = 0
+}
+
+// ── sheets ──
+function closeSheet() { $('overlay').innerHTML = '' }
+function openSheet(inner) {
+  $('overlay').innerHTML = `<div class="scrim" id="scrim"><div class="sheet"><div class="grip"></div>${inner}</div></div>`
+  $('scrim').addEventListener('click', (e) => { if (e.target.id === 'scrim') closeSheet() })
+}
+
+function openMenu(item) {
+  const inLater = isLater(item)
+  const entries = [
+    ...(inLater ? [] : [[item.repeat ? 'Done for now' : item.checked ? 'Mark as open' : 'Mark as done', () => tick(item), item.repeat ? `back in ${weeks(item.repeat)}` : '']]),
+    ...(inLater ? [['Show now', () => confirmShowNow(item), '']] : []),
+    [item.showFrom != null || item.repeat ? 'Edit schedule…' : 'Schedule…', () => openSchedule({ item }), ''],
+    ['Move to section…', () => {}, ''],
+    ['Delete', () => { const b = snapshot(); items = items.filter((i) => i !== item); render(); snack('Deleted', () => restore(b)) }, '', true],
+  ]
+  openSheet(entries.map(([label, , hint, danger], k) => `<button class="menu-item ${danger ? 'danger' : ''}" data-k="${k}">${label}${hint ? `<small>${hint}</small>` : ''}</button>`).join(''))
+  document.querySelectorAll('.menu-item').forEach((b) => b.onclick = () => { closeSheet(); entries[+b.dataset.k][1]() })
+}
+
+const SHOW = [['Now', null], ['Tomorrow', 1], ['In 1 week', 7], ['In 2 weeks', 14], ['In a month', 30]]
+const REPEAT = [['Never', null], ['Every week', 1], ['Every 2 weeks', 2], ['Every 4 weeks', 4]]
+
+/** One sheet for both a note in the list ({item}) and the composer ({composer:true}). `from` is days from today. */
+function openSchedule(target) {
+  const src = target.item
+    ? { from: target.item.showFrom != null && target.item.showFrom > today ? target.item.showFrom - today : null, repeat: target.item.repeat }
+    : { ...composerSchedule }
+  let d = { ...src }, custom = d.repeat != null && !REPEAT.some(([, w]) => w === d.repeat)
+  const had = src.from != null || src.repeat != null
+
+  function summary() {
+    const comes = d.repeat ? ` Each time you tick it off, it goes to Later and comes back <b>${weeks(d.repeat)}</b> later.` : ''
+    if (d.from == null && !d.repeat) return 'Stays on your list.'
+    if (d.from == null) return `On your list now.${comes}`
+    return `Waits in Later until <b>${fmt(today + d.from)}</b>, then comes back to the top of your list.${comes}`
+  }
+  function draw() {
+    const presetHit = SHOW.some(([, v]) => v === d.from)
+    openSheet(`
+      <h4>Schedule</h4>
+      ${target.item ? `<p class="for">${esc(target.item.text)}</p>` : ''}
+      <div class="label">Show it</div>
+      <div class="chips">
+        ${SHOW.map(([l, v], k) => `<button class="chip ${d.from === v ? 'on' : ''}" data-show="${k}">${l}</button>`).join('')}
+        <label class="chip ${!presetHit ? 'on' : ''}">${!presetHit ? fmt(today + d.from) : 'Pick a date…'}<input type="date" id="pick"></label>
+      </div>
+      <div class="label">Repeat</div>
+      <div class="chips">
+        ${REPEAT.map(([l, w], k) => `<button class="chip ${!custom && d.repeat === w ? 'on' : ''}" data-rep="${k}">${l}</button>`).join('')}
+        <button class="chip ${custom ? 'on' : ''}" data-custom>Custom…</button>
+      </div>
+      ${custom ? `<div class="stepper"><button data-step="-1">−</button><span>every ${weeks(d.repeat)}</span><button data-step="1">+</button></div>` : ''}
+      <div class="summary">${summary()}</div>
+      <div class="actions">
+        ${had ? '<button class="btn danger" data-clear>Remove</button>' : ''}<span class="grow"></span>
+        <button class="btn" data-cancel>Cancel</button><button class="btn filled" data-save>Save</button>
+      </div>`)
+    const q = (s) => document.querySelectorAll(s)
+    q('[data-show]').forEach((b) => b.onclick = () => { d.from = SHOW[+b.dataset.show][1]; draw() })
+    q('[data-rep]').forEach((b) => b.onclick = () => { d.repeat = REPEAT[+b.dataset.rep][1]; custom = false; draw() })
+    q('[data-custom]').forEach((b) => b.onclick = () => { custom = true; d.repeat = d.repeat ?? 3; draw() })
+    q('[data-step]').forEach((b) => b.onclick = () => { d.repeat = Math.min(52, Math.max(1, d.repeat + +b.dataset.step)); draw() })
+    const pick = $('pick')
+    pick.min = dateOf(today + 1).toISOString().slice(0, 10)
+    pick.onchange = () => { if (!pick.value) return; const [y, m, dd] = pick.value.split('-').map(Number); d.from = Math.round((new Date(y, m - 1, dd) - dateOf(today)) / 864e5); draw() }
+    q('[data-cancel]').forEach((b) => b.onclick = closeSheet)
+    q('[data-clear]').forEach((b) => b.onclick = () => { d = { from: null, repeat: null }; save() })
+    q('[data-save]').forEach((b) => b.onclick = save)
+  }
+  function save() {
+    closeSheet()
+    if (!target.item) { composerSchedule = d; render(); $('composerInput').focus(); return }
+    const it = target.item, wasLater = isLater(it)
+    it.showFrom = d.from == null ? null : today + d.from
+    it.repeat = d.repeat
+    if (d.from != null) it.checked = false
+    if (wasLater && !isLater(it)) { items = [it, ...items.filter((i) => i !== it)]; fresh.add(it.id) }
+    render()
+    if (isLater(it)) snack(`Moved to Later · back on ${fmt(it.showFrom)}`, () => {})
+  }
+  draw()
+}
+
+/** Bring a Later note onto the list today, after saying what that means for it. */
+function confirmShowNow(item) {
+  const body = item.repeat
+    ? `It moves to the top of your list today instead of on <b>${fmt(item.showFrom)}</b>. It keeps repeating: when you tick it off, it comes back <b>${weeks(item.repeat)}</b> later.`
+    : `It moves to the top of your list today instead of on <b>${fmt(item.showFrom)}</b>.`
+  openSheet(`<h4>Show now?</h4><p class="for">${esc(item.text)}</p><p class="body">${body}</p>
+    <div class="actions"><span class="grow"></span><button class="btn" data-cancel>Cancel</button><button class="btn filled" data-ok>Show now</button></div>`)
+  document.querySelector('[data-cancel]').onclick = closeSheet
+  document.querySelector('[data-ok]').onclick = () => {
+    closeSheet()
+    item.showFrom = null
+    items = [item, ...items.filter((i) => i !== item)]
+    fresh.add(item.id)
+    render()
+    $('list').scrollTop = 0
+  }
+}
+
+/** Tap-to-show tooltip on a row's icon: what the schedule means, plus the same one action everywhere. */
+function tipHtml(i) {
+  if (isLater(i)) {
+    const n = i.showFrom - today, when = n === 1 ? 'tomorrow' : `in ${n} days`
+    const backLine = `Back on <b>${fmt(i.showFrom)}</b> (${when}), at the top of your list.`
+    return i.repeat
+      ? `<b class="t">${i.repeat === 1 ? 'Repeats weekly' : `Repeats every ${i.repeat} weeks`}</b><p>${backLine}</p>`
+      : `<b class="t">Back ${n === 1 ? 'tomorrow' : 'on ' + fmt(i.showFrom)}</b><p>${n === 1 ? 'At the top of your list.' : `In ${n} days, at the top of your list.`}</p>`
+  }
+  const back = i.showFrom != null ? (today - i.showFrom === 0 ? 'since today' : since(i.showFrom, today)) : null
+  if (!i.repeat) return `<b class="t">Back on your list ${back}</b><p>It was in Later until <b>${fmt(i.showFrom)}</b>.</p>`
+  return `<b class="t">${i.repeat === 1 ? 'Repeats weekly' : `Repeats every ${i.repeat} weeks`}</b>
+    ${back ? `<p>On your list ${back}.</p>` : ''}
+    <p>When you tick it off, it comes back in <b>${weeks(i.repeat)}</b>, on <b>${fmt(today + i.repeat * 7)}</b>.</p>`
+}
+function closeTip() {
+  document.querySelector('.tip')?.remove()
+  document.querySelectorAll('.rep.on').forEach((b) => b.classList.remove('on'))
+}
+function openTip(btn, item) {
+  const wasOpen = btn.classList.contains('on')
+  closeTip()
+  if (wasOpen) return
+  btn.classList.add('on')
+  const phone = $('phone'), ph = phone.getBoundingClientRect(), r = btn.getBoundingClientRect()
+  const tip = document.createElement('div')
+  tip.className = 'tip'; tip.setAttribute('role', 'tooltip')
+  tip.innerHTML = tipHtml(item) + '<button>Edit schedule…</button>'
+  tip.querySelector('button').onclick = () => { closeTip(); openSchedule({ item }) }
+  phone.appendChild(tip)
+  tip.style.right = (ph.right - r.right - 6) + 'px'
+  // Above the icon when there's room, otherwise below (rows near the header).
+  const above = r.top - ph.top > tip.offsetHeight + 110
+  tip.style.top = (above ? r.top - ph.top - tip.offsetHeight - 6 : r.bottom - ph.top + 6) + 'px'
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('.tip') && !e.target.closest('[data-act="tip"]')) closeTip()
+})
+
+// ── wiring ──
+$('list').addEventListener('scroll', closeTip)
+$('list').addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]'); if (!el) return
+  const item = items.find((i) => i.id === +el.dataset.id)
+  if (el.dataset.act === 'toggleLater') { laterOpen = !laterOpen; render() }
+  if (el.dataset.act === 'tick') tick(item)
+  if (el.dataset.act === 'menu') openMenu(item)
+  if (el.dataset.act === 'showNow') confirmShowNow(item)
+  if (el.dataset.act === 'tip') openTip(el, item)
+  if (el.dataset.act === 'schedule') openSchedule({ item })
+})
+$('composer').addEventListener('submit', (e) => {
+  e.preventDefault()
+  const text = $('composerInput').value.trim(); if (!text) return
+  const s = composerSchedule
+  const item = { id: nextId++, text, showFrom: s.from == null ? null : today + s.from, repeat: s.repeat, checked: false }
+  items = [item, ...items]; fresh.add(item.id)
+  $('composerInput').value = ''; composerSchedule = { from: null, repeat: null }
+  render()
+  if (isLater(item)) snack(`Added to Later · back on ${fmt(item.showFrom)}`, () => { items = items.filter((i) => i !== item) })
+})
+$('calBtn').onclick = () => openSchedule({ composer: true })
+$('nextDay').onclick = () => advance(1)
+$('nextWeek').onclick = () => advance(7)
+$('reset').onclick = init
+init()
+</script>
+</body>
+</html>

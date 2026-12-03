@@ -10,20 +10,36 @@ export const isRecurring = (i: Pick<Item, 'repeatWeeks'>) => i.repeatWeeks != nu
 export const isDue = (i: Pick<Item, 'dueAt'>, now: number) => i.dueAt != null && i.dueAt <= now
 export const isWaiting = (i: Pick<Item, 'dueAt'>, now: number) => i.dueAt != null && i.dueAt > now
 
-export interface SectionCounts { open: number; due: number }
+export interface SectionCounts { open: number }
 
 /**
- * Open and due counts per section at `now`. Waiting and checked notes count towards neither, and
- * a section with nothing open is absent rather than present with zero.
+ * Open notes per section at `now`. A note that came back from Later is an ordinary open note, so
+ * there is no separate due count. Waiting and checked notes don't count, and a section with
+ * nothing open is absent rather than present with zero.
  */
 export function countsBySection(items: Pick<Item, 'sectionId' | 'isChecked' | 'dueAt'>[], now: number): Map<string, SectionCounts> {
   const counts = new Map<string, SectionCounts>()
   for (const i of items) {
     if (i.isChecked || isWaiting(i, now)) continue
-    const c = counts.get(i.sectionId) ?? { open: 0, due: 0 }
-    counts.set(i.sectionId, { open: c.open + 1, due: c.due + (i.dueAt != null ? 1 : 0) })
+    counts.set(i.sectionId, { open: (counts.get(i.sectionId)?.open ?? 0) + 1 })
   }
   return counts
+}
+
+/**
+ * Open notes whose date passed after `since` and by `now`: they just came back from Later and go
+ * to the top of their list. `since` is the clock this device last judged the list with, so each
+ * note comes back once per device, however long the app was closed.
+ */
+export function cameBack<T extends Pick<Item, 'isChecked' | 'dueAt'>>(items: T[], since: number, now: number): T[] {
+  return items.filter((i) => !i.isChecked && i.dueAt != null && i.dueAt > since && i.dueAt <= now)
+}
+
+/** The soonest date still in Later, for waking the screen when that note comes back. */
+export function nextComeBack(items: Pick<Item, 'dueAt'>[], now: number): number | null {
+  let next: number | null = null
+  for (const i of items) if (i.dueAt != null && i.dueAt > now && (next == null || i.dueAt < next)) next = i.dueAt
+  return next
 }
 
 /** Checked and total per section, ignoring the clock — clearing removes waiting notes too. */
@@ -81,6 +97,26 @@ export function formatDueRelative(dueAt: number, now: number): string {
   if (days <= 13) return `in ${days}d`
   return `in ${Math.floor(days / 7)}w`
 }
+
+/** "today", "since yesterday", "since Tue" (within the week), "since 24 Nov": how long a note has been back. */
+export function formatSince(at: number, now: number, locale?: string): string {
+  const days = calendarDaysBetween(at, now)
+  if (days <= 0) return 'today'
+  if (days === 1) return 'since yesterday'
+  if (days < 7) return `since ${new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(at)}`
+  return `since ${new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(at)}`
+}
+
+/** "Thu 10 Dec": the day a note comes back, without the year the tooltip has no room for. */
+export function formatDay(at: number, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short' }).format(at)
+}
+
+/** "a week", "3 weeks": a repeat interval in a sentence. */
+export const formatWeeks = (n: number) => (n === 1 ? 'a week' : `${n} weeks`)
+
+/** "Repeats weekly", "Repeats every 3 weeks". */
+export const repeatLabel = (n: number) => (n === 1 ? 'Repeats weekly' : `Repeats every ${n} weeks`)
 
 /** The due date itself; a due date has no useful time of day. */
 export function formatDueDate(dueAt: number, locale?: string): string {

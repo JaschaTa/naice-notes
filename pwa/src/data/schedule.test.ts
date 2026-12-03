@@ -3,8 +3,8 @@
 import { describe, expect, it } from 'vitest'
 import { displayText, firstGrapheme, glyph, hasEmoji, linkDomain, nextIconInput } from './display.ts'
 import {
-  countsBySection, dateInputToLocalStartOfDay, formatDueRelative, isDue, isScheduled, isWaiting,
-  nextDueAt, startOfDayIn, totalsBySection,
+  cameBack, countsBySection, dateInputToLocalStartOfDay, formatDueRelative, formatSince, isDue, isScheduled, isWaiting,
+  nextComeBack, nextDueAt, startOfDayIn, totalsBySection,
 } from './schedule.ts'
 
 const NOW = 1789819200000 // 2026-09-19 12:00 UTC
@@ -31,22 +31,52 @@ describe('due state', () => {
 describe('counts', () => {
   const n = (sectionId: string, isChecked: boolean, dueAt: number | null, count: number) =>
     Array.from({ length: count }, () => ({ sectionId, isChecked, dueAt }))
-  it('unscheduled and due both count as open, only dated ones as due', () => {
-    expect(countsBySection([...n('1', false, null, 3), ...n('1', false, NOW - 1, 2)], NOW).get('1')).toEqual({ open: 5, due: 2 })
+  it('a note that came back counts as open like any other', () => {
+    expect(countsBySection([...n('1', false, null, 3), ...n('1', false, NOW - 1, 2)], NOW).get('1')).toEqual({ open: 5 })
   })
-  it('waiting notes count towards neither', () => {
-    expect(countsBySection([...n('1', false, null, 1), ...n('1', false, NOW + 1, 4)], NOW).get('1')).toEqual({ open: 1, due: 0 })
+  it("waiting notes don't count", () => {
+    expect(countsBySection([...n('1', false, null, 1), ...n('1', false, NOW + 1, 4)], NOW).get('1')).toEqual({ open: 1 })
   })
   it('a section with only waiting notes is absent rather than zero', () => {
     expect(countsBySection(n('7', false, NOW + 1, 2), NOW).has('7')).toBe(false)
   })
-  it('checked notes count towards neither', () => {
+  it("checked notes don't count", () => {
     expect(countsBySection([...n('1', false, null, 2), ...n('1', true, null, 5), ...n('1', true, NOW - 1, 3)], NOW).get('1'))
-      .toEqual({ open: 2, due: 0 })
+      .toEqual({ open: 2 })
   })
   it('clear totals ignore the clock', () => {
     expect(totalsBySection([...n('1', false, null, 2), ...n('1', true, null, 5), ...n('1', false, NOW + 1, 3)]).get('1'))
       .toEqual({ checked: 5, total: 10 })
+  })
+})
+
+describe('coming back from Later', () => {
+  const at = (dueAt: number | null, isChecked = false) => ({ dueAt, isChecked })
+  it('only notes whose date passed since the last look come back', () => {
+    const items = [at(NOW - 10), at(NOW - 5), at(NOW), at(NOW + 1), at(null)]
+    expect(cameBack(items, NOW - 6, NOW)).toEqual([at(NOW - 5), at(NOW)])
+  })
+  it('a ticked note stays where it is', () => {
+    expect(cameBack([at(NOW - 1, true)], NOW - 6, NOW)).toEqual([])
+  })
+  it('the screen wakes for the soonest note still waiting', () => {
+    expect(nextComeBack([at(NOW + 9), at(NOW - 1), at(NOW + 3), at(null)], NOW)).toBe(NOW + 3)
+    expect(nextComeBack([at(NOW - 1)], NOW)).toBe(null)
+  })
+})
+
+describe('formatSince', () => {
+  const day = 86_400_000
+  it('counts calendar days and names the weekday within the week', () => {
+    const now = Date.parse('2026-12-03T10:00:00Z') // Thu, Berlin
+    expect([0, 1, 2, 6].map((d) => formatSince(now - d * day, now, 'en-GB'))).toEqual(['today', 'since yesterday', 'since Tue', 'since Fri'])
+  })
+  it('a week or more shows the date', () => {
+    const now = Date.parse('2026-12-03T10:00:00Z')
+    expect(formatSince(now - 9 * day, now, 'en-GB')).toBe('since 24 Nov')
+  })
+  it('just after midnight, last night is yesterday', () => {
+    expect(formatSince(Date.parse('2026-12-02T22:30:00Z'), Date.parse('2026-12-02T23:10:00Z'), 'en-GB')).toBe('since yesterday')
   })
 })
 

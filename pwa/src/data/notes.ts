@@ -2,7 +2,7 @@
 // then asks for a sync; nothing here talks to the network directly, so it all works offline.
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { bySortKey, type Item, type Section } from './model.ts'
-import { nextDueAt } from './schedule.ts'
+import { cameBack, nextDueAt } from './schedule.ts'
 import type { Store } from './store.ts'
 import type { VoiceChange } from './voice.ts'
 
@@ -210,25 +210,56 @@ export class Notes {
     this.requestSync()
   }
 
-  // ── Schedules (the tooltip's single actions and the timer sheet) ──
+  // ── Schedules (ticking a repeating note, Show now, and the schedule sheet) ──
 
   async setSchedule(id: string, dueAt: number | null, repeatWeeks: number | null): Promise<void> {
     await this.updateItem(id, { dueAt, repeatWeeks })
   }
 
   /**
-   * "Make active now": due from `now`, repeat kept. Pass the screen's clock (see useNow) — a
-   * fresher Date.now() lands after it, and the note would still count as waiting.
+   * Ticking a repeating note: it isn't checked, it goes to Later and comes back one interval
+   * from `at`. Returns the date it comes back. Undo is setSchedule with the old dueAt.
    */
-  makeActiveNow(item: Item, now: number) { return this.setSchedule(item.id, now, item.repeatWeeks) }
+  async doneForNow(item: Item, at = Date.now()): Promise<number | null> {
+    if (item.repeatWeeks == null) return null
+    const next = nextDueAt(at, item.repeatWeeks)
+    await this.setSchedule(item.id, next, item.repeatWeeks)
+    return next
+  }
 
-  /** "Remove due": drops the date and any repeat. */
-  removeDue(item: Item) { return this.setSchedule(item.id, null, null) }
+  /**
+   * "Show now": a note in Later comes onto the list at once, at the top, repeat kept. The date
+   * goes rather than becoming "now", so the note doesn't look like one that came back by itself.
+   */
+  async showNow(item: Item): Promise<void> {
+    const current = await this.store.get('items', item.id)
+    if (!current) return
+    const first = (await this.items(item.sectionId)).find((i) => i.id !== item.id)
+    await this.store.write('items', { ...current, dueAt: null, sortKey: generateKeyBetween(null, first?.sortKey ?? null) })
+    this.requestSync()
+  }
 
-  /** "Reset timer": restarts a repeating note's cycle from now. Ticking it off never does this. */
-  async resetTimer(item: Item, now: number): Promise<void> {
-    if (item.repeatWeeks == null) return
-    await this.setSchedule(item.id, nextDueAt(now, item.repeatWeeks), item.repeatWeeks)
+  /**
+   * Notes whose date passed after `since` and by `now` come back to the top of their list, the
+   * most recent first, in one write. Returns their ids. It picks the notes from the store, not from
+   * the screen, and must only run on a copy pulled after `now`: every write here sends the whole
+   * row, so an older copy would undo a tick, delete or edit made elsewhere in the meantime.
+   */
+  async bringBack(since: number, now: number): Promise<string[]> {
+    const live = (await this.store.all('items')).filter((i) => !i.deletedAt)
+    const back = cameBack(live, since, now).sort((a, b) => b.dueAt! - a.dueAt!)
+    if (back.length === 0) return []
+    const ids = new Set(back.map((i) => i.id))
+    const rows: { table: 'items'; row: Item }[] = []
+    for (const sectionId of new Set(back.map((i) => i.sectionId))) {
+      const moving = back.filter((i) => i.sectionId === sectionId)
+      const first = live.filter((i) => i.sectionId === sectionId && !ids.has(i.id)).sort(bySortKey)[0]
+      const keys = generateNKeysBetween(null, first?.sortKey ?? null, moving.length)
+      moving.forEach((i, n) => rows.push({ table: 'items', row: { ...i, sortKey: keys[n] } }))
+    }
+    await this.store.writeAll(rows)
+    this.requestSync()
+    return back.map((i) => i.id)
   }
 
   // ── Bulk ──

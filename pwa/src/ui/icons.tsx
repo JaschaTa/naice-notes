@@ -29,3 +29,17 @@ export const Trash = () => svg('M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 
 /** Material ios_share: the share arrow iPhone users know from Safari. */
 export const ShareIcon = () =>
   svg('M16 5l-1.42 1.42-1.59-1.59V16h-1.98V4.83L9.42 6.42 8 5l4-4 4 4zm4 5v11c0 1.1-.9 2-2 2H6c-1.11 0-2-.9-2-2V10c0-1.11.89-2 2-2h3v2H6v11h12V10h-3V8h3c1.1 0 2 .89 2 2z', 18)
+
+// Schedule icons: outlined and small, drawn in the row's muted colour, never as emoji.
+/** Material repeat: the note comes back after you tick it off. */
+export const RepeatIcon = () => svg('M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z', 15)
+/** Material history: a one-off note that came back from Later. */
+export const HistoryIcon = () =>
+  svg('M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z', 15)
+/** Material event: a one-off note waiting in Later for its date. */
+export const EventIcon = () =>
+  svg('M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10zM5 8V6h14v2H5zm7 5h5v5h-5z', 15)
+/** Material arrow_circle_up (outlined): "Show now", in the tick's place on a Later row. */
+export const ShowNowIcon = () =>
+  svg('M12 20c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8m0 2c5.52 0 10-4.48 10-10S17.52 2 12 2 2 6.48 2 12s4.48 10 10 10zm-1-10v4h2v-4h3l-4-4-4 4h3z')
+export const ChevronRight = () => svg('M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z', 16)
