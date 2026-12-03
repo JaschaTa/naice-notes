@@ -203,6 +203,27 @@ each call logs model, provider, token usage, audio size and how many ops of each
 Note texts are data the prompt can't fully fence off, so a note crafted by a shared-list member can
 at most steer the proposal for the lists in that request, which the user still reviews before applying.
 
+## Admin dashboard (`admin_reader`, `function_errors`)
+
+The site Worker's `/admin` page (see `pwa/CLAUDE.md`) reads the database as **`admin_reader`**
+(`migrations/20261203000000_admin_reader.sql`). That login can only execute `admin.overview()`,
+`admin.accounts()` and `admin.recent_errors()`. They return totals, per-day counts and email
+addresses masked in SQL (`m•••@gmail.com`). It can't read any table, so a leaked password exposes
+no note, list name or full address. The `admin` schema isn't in `api.schemas`, so the API doesn't
+expose it. Connection limit 3, statement timeout 5 s.
+
+The password is not in the repo. Set it once after `db push`: generate one with `openssl rand -hex 32`
+(hex, so it needs no escaping in a URL), then run in the dashboard's SQL editor:
+`alter role admin_reader with password '<PASSWORD>';`. The Worker's `ADMIN_DB_URL` is the
+**Transaction pooler** string from the dashboard (Connect), with the user `postgres.<ref>` replaced
+by `admin_reader.<ref>` and the password by yours.
+
+**`function_errors`**: the four Edge Functions record each failed request there
+(`functions/_shared/log-error.ts`): function, HTTP status, a short code such as `upstream 429 Google Vertex`
+or `smtp 421`. Never a message, user id or request. RLS on and no policies, so only the
+service role writes it and only `admin.recent_errors()` reads it. A pg_cron job deletes rows older than
+30 days. After changing a function, deploy it as usual; the helper is bundled with each.
+
 ## Sync contract (for both clients)
 
 - **Push:** upsert by client-generated `id` (`Prefer: resolution=merge-duplicates`). Never send

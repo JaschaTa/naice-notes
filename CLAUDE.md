@@ -28,4 +28,6 @@ The repo was `naice-notes-apk` with the Android project at the top level until 2
 
 **Voice notes** (both clients): hold the composer's mic (WhatsApp gesture) and the memo plus every list and note goes to the Edge Function `supabase/functions/voice-notes`. It returns a proposal (new notes with optional dates, tick off or untick, timer changes, new lists) that the user reviews in `VoiceSheet` before `Notes.applyVoice` (Android: `NotesRepository.applyVoice`) writes it locally in one batch, with Undo. Contract, model choice and cost are in `supabase/README.md`.
 
+**Admin page** (operator only): `naice-notes.com/admin`, rendered by the site Worker (`pwa/worker/`) behind Cloudflare Access, with a read-only database login that sees only totals and masked addresses. Setup in `pwa/CLAUDE.md` and `supabase/README.md`.
+
 Client-side sync rules: "Android sync" in `android/CLAUDE.md`, gotchas in `pwa/CLAUDE.md`.

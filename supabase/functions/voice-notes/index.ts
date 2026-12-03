@@ -7,6 +7,8 @@
 // secret OPENROUTER_API_KEY under the account's ZDR settings; VOICE_NOTES_MODEL overrides the
 // default model. See supabase/README.md. The pure logic is in core.ts.
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { logError } from '../_shared/log-error.ts'
+import { upstreamCode } from '../_shared/upstream-code.ts'
 import { buildMessages, DEFAULT_MODEL, MAX_BODY_BYTES, parseRequest, RESPONSE_SCHEMA, sanitizeProposal } from './core.ts'
 
 const TIMEOUT_MS = 60_000
@@ -34,7 +36,10 @@ Deno.serve(async (req) => {
   if (!user) return reply(401, { error: 'not signed in' })
 
   const apiKey = Deno.env.get('OPENROUTER_API_KEY')
-  if (!apiKey) return reply(502, { error: 'voice notes are not configured' })
+  if (!apiKey) {
+    logError('voice-notes', 502, 'not configured')
+    return reply(502, { error: 'voice notes are not configured' })
+  }
 
   if (Number(req.headers.get('Content-Length') ?? 0) > MAX_BODY_BYTES) return reply(413, { error: 'recording too long' })
   let request
@@ -68,6 +73,7 @@ Deno.serve(async (req) => {
     })
   } catch (e) {
     console.error('voice-notes: upstream unreachable', e instanceof Error ? e.message : e)
+    logError('voice-notes', 504, 'upstream unreachable')
     return reply(504, { error: 'the voice service did not answer in time' })
   }
 
@@ -81,6 +87,7 @@ Deno.serve(async (req) => {
       message: typeof err?.message === 'string' ? err.message.slice(0, 200) : null,
       provider: err?.metadata?.provider_name ?? null,
     }))
+    logError('voice-notes', 502, upstreamCode(res.status, body))
     return reply(502, { error: 'the voice service failed, try again' })
   }
 
@@ -95,7 +102,10 @@ Deno.serve(async (req) => {
       uncheck: proposal.uncheck.length, schedule: proposal.schedule.length,
     },
   }))
-  if (proposal === null) return reply(502, { error: 'could not read the result, try again' })
+  if (proposal === null) {
+    logError('voice-notes', 502, 'unreadable result')
+    return reply(502, { error: 'could not read the result, try again' })
+  }
 
   return reply(200, { ...proposal, model: body.model, provider: body.provider })
 })

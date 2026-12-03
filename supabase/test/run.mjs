@@ -13,8 +13,13 @@ const SUPABASE_STUB = `
   create role anon nologin;
   create role authenticated nologin;
   create role supabase_auth_admin nologin;
+  create role service_role nologin bypassrls;
   create schema auth;
-  create table auth.users (id uuid primary key default gen_random_uuid(), email text);
+  create table auth.users (id uuid primary key default gen_random_uuid(), email text,
+    created_at timestamptz not null default now(), last_sign_in_at timestamptz, deleted_at timestamptz);
+  create table auth.sessions (id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users (id) on delete cascade,
+    created_at timestamptz default now(), updated_at timestamptz default now(), refreshed_at timestamp);
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   grant usage on schema auth to anon, authenticated;
@@ -44,6 +49,15 @@ async function as(uid, sql, params = []) {
 }
 async function fails(uid, sql, params, name) {
   try { await as(uid, sql, params); ok(false, `${name} (expected an error)`) }
+  catch (e) { ok(true, name); if (process.env.VERBOSE) console.log(`  ${name}: ${e.message}`) }
+}
+/** Run as a database role that isn't a signed-in user (admin_reader, service_role). */
+async function asRole(role, sql, params = []) {
+  await db.exec(`set role ${role}`)
+  try { return await db.query(sql, params) } finally { await db.exec('reset role') }
+}
+async function roleFails(role, sql, name) {
+  try { await asRole(role, sql); ok(false, `${name} (expected an error)`) }
   catch (e) { ok(true, name); if (process.env.VERBOSE) console.log(`  ${name}: ${e.message}`) }
 }
 const one = async (sql, params = []) => (await db.query(sql, params)).rows[0]
@@ -352,6 +366,67 @@ ok(!(await one(`select 1 as x from public.space_members where user_id = $1`, [E]
 ok((await hook('e@example.com')).error, 'coming back needs a new invite')
 await as(null, `select public.redeem_invite_link($1, 'e@example.com')`, [linkA2])
 ok(Object.keys(await hook('e@example.com')).length === 0, 'and a link works for that again')
+
+// ── Admin dashboard: admin_reader sees totals and masked addresses, nothing else ──
+await db.query(`update auth.users set created_at = now() - interval '10 days' where id = $1`, [C])
+await db.query(`insert into auth.sessions (user_id, created_at, updated_at, refreshed_at) values
+  ($1, now(), now(), null),
+  ($2, now() - interval '10 days', now() - interval '10 days', now() at time zone 'UTC'),
+  ($3, now() - interval '10 days', now() - interval '10 days', null)`, [A, B, C])
+await db.query(`insert into auth.users (email, deleted_at) values ('gone@example.com', now())`)
+const overview = async () => (await asRole('admin_reader', `select admin.overview() as o`)).rows[0].o
+const liveAccounts = Number((await one(`select count(*) as n from auth.users where deleted_at is null`)).n)
+const o1 = await overview()
+ok(Number(o1.accounts) === liveAccounts, `overview counts live accounts (got ${o1.accounts} of ${liveAccounts})`)
+ok(Number(o1.new_7d) === liveAccounts - 1, 'an account older than 7 days is not new')
+ok(Number(o1.active_7d) === 2, `active = recent session update or token refresh (got ${o1.active_7d})`)
+ok(o1.notes_per_day.length === 30, '30 days of notes')
+const todayBerlin = (await one(`select ((now() at time zone 'Europe/Berlin')::date)::text as d`)).d
+ok(o1.notes_per_day[29].day === todayBerlin, `last day is today in Berlin (got ${o1.notes_per_day[29].day})`)
+ok(Number(o1.db_bytes) > 0, 'database size is reported')
+
+const tNotes = Date.now()
+await as(A, `insert into public.items (id, section_id, text, sort_key, created_at) values
+  ($1, $3, 'Admin 1', 'za', $4), ($2, $3, 'Admin 2', 'zb', $4)`, [await uuid(), await uuid(), sH, tNotes])
+await as(A, `insert into public.items (id, section_id, text, sort_key, created_at) values ($1, $2, 'Old', 'zc', $3)`,
+  [await uuid(), sH, tNotes - 3 * dayMs])
+const o2 = await overview()
+ok(o2.notes_per_day[29].n === o1.notes_per_day[29].n + 2, 'notes added today are counted')
+ok(o2.notes_per_day[26].n === o1.notes_per_day[26].n + 1, 'and on the day they were added')
+const K = await createUser('k@example.com')
+const o3 = await overview()
+ok(o3.notes_per_day[29].n === o2.notes_per_day[29].n, 'example notes of a new account are not counted')
+
+const accounts = (await asRole('admin_reader', `select * from admin.accounts()`)).rows
+ok(accounts.length === liveAccounts + 1, 'every live account is listed, the deleted one is not')
+ok(accounts.every((r) => r.email === '—' || /^.•••@[^@]+$/.test(r.email)), 'addresses come back masked')
+ok(!accounts.some((r) => /^(a|b|c|k)@/i.test(r.email)), 'no full address leaves the database')
+const kRow = accounts.find((r) => r.email === 'k•••@example.com')
+ok(kRow && Number(kRow.notes) === 0 && kRow.last_active === null, 'a new account has no notes of its own and no activity yet')
+ok(Number(accounts.find((r) => r.email === 'A•••@example.com')?.notes) >= 3, 'notes someone added are counted')
+const actives = accounts.map((r) => r.last_active).filter(Boolean).map((d) => new Date(d).getTime())
+ok(actives.every((t, j) => j === 0 || actives[j - 1] >= t) && accounts[0].last_active, 'newest activity first')
+
+await asRole('service_role', `insert into public.function_errors (fn, status, code) values ('scan-recipe', 502, 'upstream 429')`)
+await roleFails('service_role', `insert into public.function_errors (fn, status, code) values ('DROP TABLE', 502, null)`,
+  'function_errors only takes function names')
+const errs = (await asRole('admin_reader', `select * from admin.recent_errors(5)`)).rows
+ok(errs.length === 1 && errs[0].fn === 'scan-recipe' && errs[0].status === 502 && errs[0].code === 'upstream 429',
+  'admin_reader sees recent errors')
+ok(Number((await overview()).errors_24h) === 1, 'and their count')
+
+for (const t of ['public.items', 'public.sections', 'public.spaces', 'public.space_invites', 'public.invite_links',
+                 'public.function_errors', 'auth.users', 'auth.sessions']) {
+  await roleFails('admin_reader', `select * from ${t} limit 1`, `admin_reader cannot read ${t}`)
+}
+await roleFails('admin_reader', `insert into public.function_errors (fn, status) values ('x', 500)`, 'admin_reader cannot write errors')
+await roleFails('admin_reader', `select public.purge_tombstones()`, 'admin_reader cannot purge')
+await fails(A, `select admin.overview()`, [], 'a signed-in user cannot call the admin functions')
+await fails(null, `select * from admin.accounts()`, [], 'nor can anon')
+await fails(A, `select * from public.function_errors`, [], 'a signed-in user cannot read function_errors')
+await fails(A, `insert into public.function_errors (fn, status) values ('x', 500)`, [], 'nor write it')
+await fails(null, `insert into public.function_errors (fn, status) values ('x', 500)`, [], 'nor can anon')
+ok(K, 'fixture account created')
 
 console.log(`${passes} passed, ${failures} failed`)
 process.exit(failures ? 1 : 0)

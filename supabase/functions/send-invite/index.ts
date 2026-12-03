@@ -10,6 +10,7 @@
 // SMTP_PASS / SMTP_FROM — see supabase/README.md). Port 465: Edge Functions block 25 and 587.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer@6'
+import { logError } from '../_shared/log-error.ts'
 
 const SITE = 'https://naice-notes.com'
 // Invited people never saw the site, so the first email has to say where their address came from
@@ -61,7 +62,10 @@ Deno.serve(async (req) => {
   const { data: space } = await sb.from('spaces').select('kind, created_by').eq('id', section.space_id).maybeSingle()
   if (!space || space.kind !== 'shared' || space.created_by !== user.id) return reply(403, { error: 'not your shared section' })
   const { data: people, error: peopleError } = await sb.rpc('space_people')
-  if (peopleError) return reply(500, { error: peopleError.message })
+  if (peopleError) {
+    logError('send-invite', 500, `people ${peopleError.code ?? ''}`.trim())
+    return reply(500, { error: peopleError.message })
+  }
   const person = (people as { space_id: string; email: string; joined: boolean }[])
     .find((p) => p.space_id === section.space_id && p.email === to)
   if (!person) return reply(403, { error: 'that address is not in this section' })
@@ -89,6 +93,7 @@ Deno.serve(async (req) => {
   const smtpUser = Deno.env.get('SMTP_USER'), smtpPass = Deno.env.get('SMTP_PASS'), sender = Deno.env.get('SMTP_FROM')
   if (!smtpUser || !smtpPass || !sender) {
     console.error('send-invite: mail not configured (SMTP_USER / SMTP_PASS / SMTP_FROM)')
+    logError('send-invite', 500, 'not configured')
     return reply(500, { error: 'mail not configured' })
   }
 
@@ -111,6 +116,7 @@ Deno.serve(async (req) => {
     // Only the code: SMTP rejection texts can contain the recipient's address.
     const err = e as { code?: unknown; responseCode?: unknown }
     console.error('send-invite: mail failed', JSON.stringify({ code: String(err?.code ?? ''), responseCode: Number(err?.responseCode) || null }))
+    logError('send-invite', 502, `smtp ${Number(err?.responseCode) || String(err?.code ?? '')}`.trim())
     return reply(502, { error: 'could not send the email' })
   }
   return reply(200, { sent: true })

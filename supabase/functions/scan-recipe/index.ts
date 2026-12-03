@@ -9,6 +9,8 @@
 // the OpenRouter account (ZDR-only routing; Google allowed with safety retention so Gemini on
 // Vertex stays reachable) — see supabase/README.md.
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { logError } from '../_shared/log-error.ts'
+import { upstreamCode } from '../_shared/upstream-code.ts'
 
 // Must have an endpoint the account's ZDR setting allows: gemini-2.5-flash is AI Studio only on
 // OpenRouter and gets refused (404 "ZDR violation"); the 3.x Flash models run on Vertex.
@@ -66,7 +68,10 @@ Deno.serve(async (req) => {
   if (!user) return reply(401, { error: 'not signed in' })
 
   const apiKey = Deno.env.get('OPENROUTER_API_KEY')
-  if (!apiKey) return reply(502, { error: 'recipe scan is not configured' })
+  if (!apiKey) {
+    logError('scan-recipe', 502, 'not configured')
+    return reply(502, { error: 'recipe scan is not configured' })
+  }
 
   if (Number(req.headers.get('Content-Length') ?? 0) > MAX_BODY_BYTES) return reply(413, { error: 'image too large' })
   let image: string
@@ -123,6 +128,7 @@ Deno.serve(async (req) => {
     })
   } catch (e) {
     console.error('scan-recipe: upstream unreachable', e instanceof Error ? e.message : e)
+    logError('scan-recipe', 504, 'upstream unreachable')
     return reply(504, { error: 'the scan service did not answer in time' })
   }
 
@@ -136,6 +142,7 @@ Deno.serve(async (req) => {
       message: typeof err?.message === 'string' ? err.message.slice(0, 200) : null,
       provider: err?.metadata?.provider_name ?? null,
     }))
+    logError('scan-recipe', 502, upstreamCode(res.status, body))
     return reply(502, { error: 'the scan service failed, try again' })
   }
 
@@ -143,7 +150,10 @@ Deno.serve(async (req) => {
   const ingredients = typeof content === 'string' ? parseIngredients(content) : null
   // Metadata only — never the image or the extracted text.
   console.log('scan-recipe', JSON.stringify({ model: body.model, provider: body.provider, usage: body.usage, ok: ingredients !== null }))
-  if (ingredients === null) return reply(502, { error: 'could not read the scan result, try again' })
+  if (ingredients === null) {
+    logError('scan-recipe', 502, 'unreadable result')
+    return reply(502, { error: 'could not read the scan result, try again' })
+  }
 
   return reply(200, { ingredients, model: body.model, provider: body.provider })
 })

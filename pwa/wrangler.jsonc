@@ -3,9 +3,18 @@
 // Worker's name in the dashboard.
 {
   "name": "naice-notes",
+  // The operator's own Cloudflare account. Pinned so a wrangler logged into another account
+  // (johanna-app lives in Johanna's) can never deploy or change anything there from this repo.
+  "account_id": "6890b7cb91dbb07433f322e16d2b391b",
   "compatibility_date": "2026-11-01",
+  // Only /admin runs code (worker/index.ts); every other path is served straight from dist/.
+  // nodejs_compat is for the postgres driver's TCP sockets. Secrets are listed in CLAUDE.md.
+  "main": "worker/index.ts",
+  "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/admin", "/admin/*"],
     // The landing page is index.html, the app app/index.html, legal pages are folders with an
     // index.html (/privacy → /privacy/ by the default auto-trailing-slash handling). Anything else
     // gets the branded 404.html. The app has no deep links of its own.

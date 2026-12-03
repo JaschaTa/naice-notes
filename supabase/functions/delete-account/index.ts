@@ -10,6 +10,7 @@
 // Needs the service-role key, which Edge Functions get as SUPABASE_SERVICE_ROLE_KEY. It never
 // leaves this function and is only used for the one admin call, on the id from the verified token.
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { logError } from '../_shared/log-error.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -42,6 +43,7 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
   if (!serviceKey) {
     console.error('delete-account: SUPABASE_SERVICE_ROLE_KEY missing')
+    logError('delete-account', 500, 'not configured')
     return reply(500, { error: 'not configured' })
   }
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
@@ -49,6 +51,7 @@ Deno.serve(async (req) => {
   if (error) {
     // Status and code only: the message can name the user.
     console.error('delete-account: failed', JSON.stringify({ status: error.status ?? null, code: error.code ?? null }))
+    logError('delete-account', 500, `delete ${error.code ?? error.status ?? ''}`.trim())
     return reply(500, { error: 'could not delete the account' })
   }
   return reply(200, { deleted: true })

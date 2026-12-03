@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Worker secrets for `wrangler dev` (see CLAUDE.md, Admin page)
+.dev.vars*
+.wrangler
