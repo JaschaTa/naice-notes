@@ -172,7 +172,8 @@ input, textarea { font-size: max(16px, 1em); }
 .check.show-now { color: var(--outline); }
 .check.show-now:active { color: var(--accent-ink); }
 /* The schedule icon: drawn at 15 px, tapped at 44; the negative margin keeps the row from growing. */
-.sched { position: relative; flex: none; display: flex; }
+/* Not positioned: the tooltip anchors to the row, so it can never be wider than the list. */
+.sched { flex: none; display: flex; }
 .sched-btn { width: 44px; height: 44px; margin: -6px -10px; border-radius: 22px; display: grid; place-items: center; color: var(--outline); }
 .sched-btn.on, .sched-btn:active { background: var(--surface-high); }
 .sched-btn svg { display: block; }
@@ -186,10 +187,11 @@ input, textarea { font-size: max(16px, 1em); }
 .later-rule { flex: 1; height: 1px; background: var(--outline-variant); }
 
 /* ── Tooltip ── */
-.tooltip { position: absolute; right: -4px; bottom: calc(100% + 6px); z-index: 10; width: max-content; max-width: 260px;
+/* The row's full width, 8 px in from each side: inside the list on any width, rail open or not. */
+.tooltip { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 4px); z-index: 10;
   background: var(--surface-highest); color: var(--on-surface); border-radius: 12px; padding: 12px 14px 6px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.2); text-align: left; cursor: default; }
-.tooltip.below { bottom: auto; top: calc(100% + 6px); }
+.tooltip.below { bottom: auto; top: calc(100% + 4px); }
 .tooltip-title { font-size: 14px; font-weight: 600; }
 .tooltip-body { margin-top: 4px; font-size: 13px; line-height: 1.4; color: var(--on-surface-variant); }
 .tooltip-body b { color: var(--on-surface); }
