@@ -11,6 +11,8 @@
   // nodejs_compat is for the postgres driver's TCP sockets. Secrets are listed in CLAUDE.md.
   "main": "worker/index.ts",
   "compatibility_flags": ["nodejs_compat"],
+  // Worker logs in the dashboard (kept 3 days). Only /admin runs code, so only admin requests log.
+  "observability": { "logs": { "enabled": true, "invocation_logs": true } },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

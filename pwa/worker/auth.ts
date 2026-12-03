@@ -42,10 +42,15 @@ export async function adminEmail(req: Request, env: AuthEnv, keys?: JWTVerifyGet
       && LOOPBACK.has(req.headers.get('cf-connecting-ip') ?? '')
       && LOCAL_HOSTS.has(new URL(req.url).hostname)) return 'dev@localhost'
 
+  // Every refusal logs its reason (names and error codes only, never the pass or an email), so a
+  // setup mistake shows up in the Worker's logs.
   const team = bareHost(env.ACCESS_TEAM_DOMAIN)
   const aud = env.ACCESS_AUD?.trim()
+  const allowed = (env.ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
+  const missing = [!team && 'ACCESS_TEAM_DOMAIN', !aud && 'ACCESS_AUD', !allowed.length && 'ADMIN_EMAILS'].filter(Boolean)
+  if (missing.length) return refuse(`not configured: ${missing.join(', ')}`)
   const token = req.headers.get(PASS_HEADER)
-  if (!team || !aud || !token) return null
+  if (!token) return refuse('no Access pass on the request')
 
   try {
     const { payload } = await jwtVerify(token, keys ?? keysFor(team), {
@@ -55,13 +60,17 @@ export async function adminEmail(req: Request, env: AuthEnv, keys?: JWTVerifyGet
       requiredClaims: ['exp', 'email'],  // jose only checks exp when it's present
     })
     const email = typeof payload.email === 'string' ? payload.email.toLowerCase() : ''
-    const allowed = (env.ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
-    return email && allowed.includes(email) ? email : null
+    return allowed.includes(email) ? email : refuse('email not on ADMIN_EMAILS')
   } catch (e) {
-    // The code only (e.g. ERR_JWT_EXPIRED): enough to debug the setup with `wrangler tail`.
-    console.warn('admin: pass rejected', (e as { code?: string }).code ?? 'unknown')
-    return null
+    // e.g. ERR_JWT_CLAIM_VALIDATION_FAILED aud: the claim's name, not its value.
+    const err = e as { code?: string; claim?: string }
+    return refuse(`pass rejected: ${err.code ?? 'unknown'}${err.claim ? ' ' + err.claim : ''}`)
   }
+}
+
+function refuse(reason: string): null {
+  console.warn('admin: denied,', reason)
+  return null
 }
 
 /** Ends the Access session (Cloudflare's logout endpoint on our own domain). */
