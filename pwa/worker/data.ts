@@ -16,7 +16,9 @@ export type Overview = {
 export type Account = { email: string; joined: Date; lastActive: Date | null; notes: number }
 export type FnError = { at: Date; fn: string; status: number; code: string | null }
 export type Db = { overview: Overview; accounts: Account[]; errors: FnError[] }
-export type Credit = { usageMonth: number | null; limit: number | null; remaining: number | null }
+// usageMonth: what the key (Naice Notes' only one) spent this calendar month. bought/balance: the
+// OpenRouter account's credit; balance is what stops voice and scan when it reaches zero.
+export type Credit = { usageMonth: number | null; bought: number | null; balance: number | null }
 export type Data = { db: Db | null; credit: Credit | null }
 
 const BUDGET_MS = 5000
@@ -80,11 +82,20 @@ export function toOverview(o: Record<string, unknown>): Overview {
   }
 }
 
-// GET /api/v1/key describes the key it's called with: spend so far and its credit limit.
+// GET /api/v1/key describes the key it's called with (its spend this month); GET /api/v1/credits the
+// account (credit bought and used). The key's own cap isn't shown: the balance runs out first.
 async function loadCredit(key: string): Promise<Credit> {
-  const res = await fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${key}` } })
-  if (!res.ok) throw Object.assign(new Error('openrouter'), { code: `http ${res.status}` })
-  const d = ((await res.json()) as { data?: Record<string, unknown> }).data ?? {}
+  const get = async (path: string) => {
+    const res = await fetch(`https://openrouter.ai/api/v1/${path}`, { headers: { Authorization: `Bearer ${key}` } })
+    if (!res.ok) throw Object.assign(new Error('openrouter'), { code: `${path} http ${res.status}` })
+    return ((await res.json()) as { data?: Record<string, unknown> }).data ?? {}
+  }
+  const [k, c] = await Promise.all([get('key'), get('credits')])
+  return toCredit(k, c)
+}
+
+export function toCredit(k: Record<string, unknown>, c: Record<string, unknown>): Credit {
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
-  return { usageMonth: num(d.usage_monthly), limit: num(d.limit), remaining: num(d.limit_remaining) }
+  const bought = num(c.total_credits), used = num(c.total_usage)
+  return { usageMonth: num(k.usage_monthly), bought, balance: bought != null && used != null ? Math.max(0, bought - used) : null }
 }

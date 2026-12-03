@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { errorTimeText, lastActiveText, renderDashboard } from './dashboard.ts'
-import { toOverview, type Data } from './data.ts'
+import { errorTimeText, lastActiveText, renderDashboard, usd } from './dashboard.ts'
+import { toCredit, toOverview, type Data } from './data.ts'
 
 const NOW = new Date('2026-12-03T10:00:00Z')  // 11:00 in Berlin
 
@@ -14,7 +14,7 @@ const full: Data = {
     accounts: [{ email: '<img src=x onerror=alert(1)>', joined: new Date('2026-11-11T09:00:00Z'), lastActive: NOW, notes: 74 }],
     errors: [{ at: new Date('2026-12-03T08:00:00Z'), fn: 'voice-notes', status: 502, code: 'upstream 429 <b>' }],
   },
-  credit: { usageMonth: 0.09, limit: 5, remaining: 1.29 },
+  credit: toCredit({ usage_monthly: 0.014736, limit: 50 }, { total_credits: 5.019550649, total_usage: 0.168954099 }),
 }
 
 describe('renderDashboard', () => {
@@ -24,9 +24,10 @@ describe('renderDashboard', () => {
     expect(html).toContain('+14</span> this week')
     expect(html).toContain('74% of accounts')
     expect(html).toContain('AI spend in December')
-    expect(html).toContain('$0.09')
-    expect(html).toContain('<b>$3.71</b> of $5.00')  // used = limit - remaining
-    expect(html).toContain('Getting close')         // 74% of the credit
+    expect(html).toContain('<div class="value">$0.015</div>')
+    expect(html).toContain('<b>$4.85</b> left of $5.02')  // balance = bought - used
+    expect(html).not.toContain('$50')                    // the key's own cap isn't shown
+    expect(html).not.toContain('Getting low')            // 3% used
     expect(html).toContain('<b>41 MB</b> of 500 MB')
     expect(html).toContain('Nothing failing now')
   })
@@ -58,10 +59,30 @@ describe('renderDashboard', () => {
   test('each source fails alone', () => {
     const noDb = renderDashboard({ db: null, credit: full.credit }, 'admin@example.com', 'N', NOW)
     expect(noDb).toContain('Accounts unavailable right now.')
-    expect(noDb).toContain('$0.09')
+    expect(noDb).toContain('$0.015')
     const noCredit = renderDashboard({ db: full.db, credit: null }, 'admin@example.com', 'N', NOW)
     expect(noCredit).toContain('OpenRouter unavailable')
     expect(noCredit).toContain('<b>41 MB</b>')
+  })
+})
+
+describe('OpenRouter credit', () => {
+  test('small amounts keep three decimals', () => {
+    expect(usd(0.014736)).toBe('$0.015')
+    expect(usd(0)).toBe('$0.00')
+    expect(usd(4.8506)).toBe('$4.85')
+  })
+
+  test('the balance turns yellow below 30% and red below 10%', () => {
+    const at = (balance: number) => renderDashboard({ db: full.db, credit: { usageMonth: 1, bought: 10, balance } }, 'a@example.com', 'N', NOW)
+    expect(at(4)).not.toContain('Getting low')
+    expect(at(2.5)).toContain('Getting low')
+    expect(at(0.5)).toContain('Almost empty')
+  })
+
+  test('a missing number leaves the balance out instead of guessing', () => {
+    expect(toCredit({ usage_monthly: 0.01 }, { total_credits: 5 }).balance).toBeNull()
+    expect(toCredit({}, { total_credits: 1, total_usage: 2 }).balance).toBe(0)
   })
 })
 

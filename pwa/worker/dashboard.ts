@@ -29,7 +29,8 @@ export function errorTimeText(d: Date, now: Date): string {
   return `${dayFmt.format(d)}, ${timeFmt.format(d)}`
 }
 
-const usd = (v: number) => '$' + v.toFixed(2)
+// Under $1 with three decimals, so a month of fractions of a cent doesn't read as $0.01.
+export const usd = (v: number) => '$' + (v > 0 && v < 1 ? v.toFixed(3) : v.toFixed(2))
 const mb = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024 / 1024))} MB`
 
 function status(level: 'good' | 'warn' | 'crit', text: string): string {
@@ -42,11 +43,13 @@ function tile(label: string, valueHtml: string, footHtml: string): string {
   return `<div class="card tile c3"><div class="label">${esc(label)}</div><div class="value">${valueHtml}</div><div class="foot">${footHtml}</div></div>`
 }
 
-function meter(name: string, used: number, max: number, show: (v: number) => string, why: string): string {
+// The fill is the used share; yellow from 70%, red from 90%. amt is plain text, bold part first.
+function meter(name: string, used: number, max: number, amt: [bold: string, rest: string], why: string,
+               words: [warn: string, crit: string] = ['Getting close', 'Near limit']): string {
   const p = max > 0 ? used / max : 0
   const cls = p >= 0.9 ? 'crit' : p >= 0.7 ? 'warn' : ''
-  const st = p >= 0.9 ? status('crit', 'Near limit') : p >= 0.7 ? status('warn', 'Getting close') : ''
-  return `<div class="meter"><div class="top-row"><span class="name">${esc(name)}</span><span class="amt"><b>${esc(show(used))}</b> of ${esc(show(max))}</span></div>
+  const st = p >= 0.9 ? status('crit', words[1]) : p >= 0.7 ? status('warn', words[0]) : ''
+  return `<div class="meter"><div class="top-row"><span class="name">${esc(name)}</span><span class="amt"><b>${esc(amt[0])}</b> ${esc(amt[1])}</span></div>
     <div class="track" role="meter" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${used}" aria-label="${esc(name)}"><div class="fill ${cls}" style="width:${Math.min(100, Math.max(1, p * 100)).toFixed(1)}%"></div></div>
     <div class="why">${st}<span>${esc(why)}</span></div></div>`
 }
@@ -72,16 +75,17 @@ export function renderDashboard(data: Data, email: string, nonce: string, now = 
     o ? tile('Accounts', String(o.accounts), `<span class="delta">+${o.new7d}</span> this week`) : tile('Accounts', '—', 'Database unavailable'),
     o ? tile('Active this week', String(o.active7d), `${o.accounts ? Math.round(100 * o.active7d / o.accounts) : 0}% of accounts had the app open`) : tile('Active this week', '—', ''),
     credit?.usageMonth != null
-      ? tile(`AI spend in ${monthFmt.format(now)}`, esc(usd(credit.usageMonth)), credit.limit != null ? `of ${esc(usd(credit.limit))} key limit` : 'Voice notes and recipe scans')
+      ? tile(`AI spend in ${monthFmt.format(now)}`, esc(usd(credit.usageMonth)), 'Voice notes and recipe scans')
       : tile('AI spend this month', '—', 'OpenRouter unavailable'),
     o ? tile('Errors this week', String(o.errors7d), o.errors24h ? status('warn', `${o.errors24h} in the last 24 h`) : status('good', 'Nothing failing now'))
       : tile('Errors this week', '—', ''),
   ].join('')
 
   const meters = [
-    credit?.limit != null && credit.remaining != null
-      ? meter('Model credit', credit.limit - credit.remaining, credit.limit, usd, 'OpenRouter key limit. Voice and scan stop.') : '',
-    o ? meter('Database', o.dbBytes, DB_LIMIT_BYTES, mb, 'Supabase. Sync goes read-only.') : '',
+    credit?.bought != null && credit.balance != null
+      ? meter('OpenRouter balance', credit.bought - credit.balance, credit.bought, [usd(credit.balance), `left of ${usd(credit.bought)}`],
+              'Voice notes and recipe scans stop at $0.', ['Getting low', 'Almost empty']) : '',
+    o ? meter('Database', o.dbBytes, DB_LIMIT_BYTES, [mb(o.dbBytes), `of ${mb(DB_LIMIT_BYTES)}`], 'Supabase. Sync goes read-only.') : '',
   ].join('')
 
   const chartData = JSON.stringify(o?.notesPerDay ?? []).replace(/</g, '\\u003c')
