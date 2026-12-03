@@ -16,7 +16,8 @@ const SUPABASE_STUB = `
   create role service_role nologin bypassrls;
   create schema auth;
   create table auth.users (id uuid primary key default gen_random_uuid(), email text,
-    created_at timestamptz not null default now(), last_sign_in_at timestamptz, deleted_at timestamptz);
+    created_at timestamptz not null default now(), last_sign_in_at timestamptz, deleted_at timestamptz,
+    email_confirmed_at timestamptz default now());
   create table auth.sessions (id uuid primary key default gen_random_uuid(),
     user_id uuid not null references auth.users (id) on delete cascade,
     created_at timestamptz default now(), updated_at timestamptz default now(), refreshed_at timestamp);
@@ -426,6 +427,18 @@ await fails(null, `select * from admin.accounts()`, [], 'nor can anon')
 await fails(A, `select * from public.function_errors`, [], 'a signed-in user cannot read function_errors')
 await fails(A, `insert into public.function_errors (fn, status) values ('x', 500)`, [], 'nor write it')
 await fails(null, `insert into public.function_errors (fn, status) values ('x', 500)`, [], 'nor can anon')
+await db.query(`insert into auth.users (email, email_confirmed_at) values ('typo@example.com', null)`)
+const oU = await overview()
+ok(Number(oU.accounts) === liveAccounts + 1, `an account that never confirmed its code is not counted (got ${oU.accounts})`)
+ok(!(await asRole('admin_reader', `select * from admin.accounts()`)).rows.some((r) => r.email === 't•••@example.com'),
+  'nor listed')
+for (const fn of ['admin.overview()', 'admin.accounts()', 'admin.recent_errors(integer)']) {
+  const acl = await one(`select has_function_privilege('anon', $1, 'execute') as anon,
+                                has_function_privilege('authenticated', $1, 'execute') as auth,
+                                has_function_privilege('service_role', $1, 'execute') as svc,
+                                has_function_privilege('admin_reader', $1, 'execute') as reader`, [fn])
+  ok(!acl.anon && !acl.auth && !acl.svc && acl.reader, `only admin_reader may execute ${fn}, schema lock aside`)
+}
 ok(K, 'fixture account created')
 
 console.log(`${passes} passed, ${failures} failed`)
