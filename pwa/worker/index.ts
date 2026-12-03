@@ -10,7 +10,7 @@ import { loadData } from './data.ts'
 
 export interface Env extends AuthEnv {
   ASSETS: Fetcher
-  ADMIN_DB_URL?: string
+  ADMIN_DB?: Hyperdrive
   OPENROUTER_API_KEY?: string
 }
 

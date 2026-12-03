@@ -24,14 +24,21 @@ its data, so none of it is in the public bundle. Same pattern as johanna-app:
   plus the email allowlist. That keeps the workers.dev address, which Access doesn't cover, closed.
 - `worker/data.ts` reads the database as `admin_reader`, which can only call the `admin.*` functions
   (see `../supabase/README.md`), and OpenRouter's numbers for the key. Each source fails alone.
+- **The database goes through Hyperdrive** (binding `ADMIN_DB`, config `naice-admin`), not a direct socket:
+  Supabase's pooler presents a certificate from Supabase's own CA, which a Worker's sockets can't trust
+  (`TLS_HANDSHAKE_FAILED`). Hyperdrive connects to the pooler's session port (5432) as `admin_reader.<ref>`
+  with sslmode verify-full against that CA, uploaded to the account as `supabase-root-2021` (expires 2031).
+  The password lives only in the Hyperdrive config; to change it, update the config (dashboard or API).
+  Keep the config's **caching disabled** (set in the account, not in `wrangler.jsonc`), so the numbers are live.
 - **Secrets** (all Worker secrets, so nothing identifying is in the repo): `ACCESS_TEAM_DOMAIN`,
-  `ACCESS_AUD`, `ADMIN_EMAILS`, `ADMIN_DB_URL`, `OPENROUTER_API_KEY`. Set them in the dashboard (Workers &
+  `ACCESS_AUD`, `ADMIN_EMAILS`, `OPENROUTER_API_KEY`. Set them in the **runtime** section of the dashboard (Workers &
   Pages → naice-notes → Settings → Variables and Secrets, type **Secret**), or with `npx wrangler secret put <NAME>`
   from `pwa/` when wrangler is logged into the operator's account (`account_id` is pinned in `wrangler.jsonc`;
   johanna-app lives in another account). A deploy keeps secrets; plain variables set in the dashboard would be overwritten. `OPENROUTER_API_KEY` is the same key
   the Edge Functions use (OpenRouter only reports usage for the calling key): rotate it in both places.
 - **Local:** `npm run build`, then `npx wrangler dev --port 8787 --ip 127.0.0.1` with
-  `ADMIN_DEV_BYPASS=1` (plus `ADMIN_DB_URL` for real data) in the gitignored `.dev.vars`. The bypass
+  `ADMIN_DEV_BYPASS=1` in the gitignored `.dev.vars` (the database cards stay "unavailable" locally:
+  the Hyperdrive binding's `localConnectionString` points at a local Postgres that isn't there). The bypass
   needs a loopback client IP and a localhost URL. Never start `wrangler dev` on `0.0.0.0`: locally the
   client controls both.
 - To add a person: the Access policy **and** `ADMIN_EMAILS`. Sign out: `/cdn-cgi/access/logout`.

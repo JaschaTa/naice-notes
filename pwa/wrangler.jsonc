@@ -13,6 +13,12 @@
   "compatibility_flags": ["nodejs_compat"],
   // Worker logs in the dashboard (kept 3 days). Only /admin runs code, so only admin requests log.
   "observability": { "logs": { "enabled": true, "invocation_logs": true } },
+  // The admin page's database: Hyperdrive config "naice-admin" (admin_reader through Supabase's pooler,
+  // sslmode verify-full against Supabase's root CA). The ID is not a secret; the credentials live in it.
+  // localConnectionString only lets `wrangler dev` start; nothing listens there, so locally the
+  // database cards show "unavailable".
+  "hyperdrive": [{ "binding": "ADMIN_DB", "id": "c0559f64b37e47aeb127f1f4986efca1",
+                   "localConnectionString": "postgresql://dev:not-a-secret@127.0.0.1:5432/postgres" }],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

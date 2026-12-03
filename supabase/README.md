@@ -214,9 +214,10 @@ expose it. Connection limit 3, statement timeout 5 s.
 
 The password is not in the repo. Set it once after `db push`: generate one with `openssl rand -hex 32`
 (hex, so it needs no escaping in a URL), then run in the dashboard's SQL editor:
-`alter role admin_reader with password '<PASSWORD>';`. The Worker's `ADMIN_DB_URL` is the
-**Transaction pooler** string from the dashboard (Connect), with the user `postgres.<ref>` replaced
-by `admin_reader.<ref>` and the password by yours.
+`alter role admin_reader with password '<PASSWORD>';`, then put the same password into the Worker's
+Hyperdrive config `naice-admin` (see `pwa/CLAUDE.md`). It connects to the pooler's **session** port
+(5432) as `admin_reader.<ref>`. The pooler's certificate comes from Supabase's own CA
+(Project Settings → Database → SSL Configuration), so a client must trust that CA to verify it.
 
 **`function_errors`**: the four Edge Functions record each failed request there
 (`functions/_shared/log-error.ts`): function, HTTP status, a short code such as `upstream 429 Google Vertex`

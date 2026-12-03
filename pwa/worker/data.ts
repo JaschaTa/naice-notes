@@ -1,6 +1,10 @@
-// The dashboard's data: one database round trip as admin_reader (which can only call the admin.*
-// functions, see supabase/migrations/20261203000000_admin_reader.sql) and OpenRouter's numbers for
-// the key. Each source has its own 5 s budget and fails alone: the page shows "unavailable" for
+// The dashboard's data: the database as admin_reader (which can only call the admin.* functions,
+// see supabase/migrations/20261203000000_admin_reader.sql) and OpenRouter's numbers for the key.
+//
+// The database is reached through Hyperdrive (binding ADMIN_DB), not a direct socket: Supabase's
+// pooler uses Supabase's own CA, which a Worker's sockets can't be told to trust. Hyperdrive
+// connects with sslmode verify-full against that CA (uploaded to the account as
+// supabase-root-2021) and holds the admin_reader credentials, so they aren't a Worker secret. Each source has its own 5 s budget and fails alone: the page shows "unavailable" for
 // its cards instead of an error page.
 import postgres from 'postgres'
 
@@ -17,11 +21,11 @@ export type Data = { db: Db | null; credit: Credit | null }
 
 const BUDGET_MS = 5000
 
-export type DataEnv = { ADMIN_DB_URL?: string; OPENROUTER_API_KEY?: string }
+export type DataEnv = { ADMIN_DB?: Hyperdrive; OPENROUTER_API_KEY?: string }
 
 export async function loadData(env: DataEnv, waitUntil: (p: Promise<unknown>) => void): Promise<Data> {
   const [db, credit] = await Promise.all([
-    env.ADMIN_DB_URL ? within(loadDb(env.ADMIN_DB_URL, waitUntil), 'database') : missing('ADMIN_DB_URL'),
+    env.ADMIN_DB ? within(loadDb(env.ADMIN_DB.connectionString, waitUntil), 'database') : missing('ADMIN_DB binding'),
     env.OPENROUTER_API_KEY ? within(loadCredit(env.OPENROUTER_API_KEY), 'openrouter') : missing('OPENROUTER_API_KEY'),
   ])
   return { db, credit }
@@ -48,8 +52,8 @@ async function within<T>(p: Promise<T>, source: string): Promise<T | null> {
 }
 
 async function loadDb(url: string, waitUntil: (p: Promise<unknown>) => void): Promise<Db> {
-  // Supabase's pooler in transaction mode: no prepared statements. One connection per request.
-  const sql = postgres(url, { prepare: false, max: 1, connect_timeout: 5, idle_timeout: 1, fetch_types: false, ssl: 'require' })
+  // Hyperdrive's local endpoint: no TLS on this hop (it never leaves Cloudflare), one connection per request.
+  const sql = postgres(url, { prepare: false, max: 1, connect_timeout: 5, idle_timeout: 1, fetch_types: false })
   try {
     const [o] = await sql`select admin.overview() as o`
     const accounts = await sql`select email, joined, last_active, notes from admin.accounts()`
