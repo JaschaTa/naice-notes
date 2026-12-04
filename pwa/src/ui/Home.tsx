@@ -67,6 +67,7 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
   useLayoutEffect(() => applyTheme(theme), [theme])
   function chooseTheme(t: Theme) { setTheme(t); pref.set('theme', t === 'system' ? null : t) }
   const [snack, setSnack] = useState<SnackbarMessage | null>(null)
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [status, setStatus] = useState<SyncStatus>({ state: 'idle', lastSyncedAt: null })
   useEffect(() => engine.onStatus(setStatus), [engine])
   // Notes this device just added glow briefly so you can see where they landed. Ids accumulate
@@ -148,6 +149,29 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
     openMenu: (item) => setOpen({ kind: 'itemMenu', item }),
     showNow: (item) => setOpen({ kind: 'showNow', item }),
     editSchedule: (item) => setOpen({ kind: 'timer', item }),
+    moveTo: (item, sectionId) => void moveTo(item, sectionId),
+  }
+
+  /**
+   * Drag onto the rail or "Move to section…": the note goes to the top there; you stay where you
+   * are. No confirm step, but a move that changes who sees the note says so, a little longer. Between
+   * two shared sections only the first message shows: new people seeing it matters more.
+   */
+  async function moveTo(item: Item, sectionId: string) {
+    const target = sections.find((s) => s.id === sectionId)
+    const source = sections.find((s) => s.id === item.sectionId)
+    const moved = await notes.moveItemToSection(item.id, sectionId)
+    if (!moved || !target) return
+    const undo = { label: 'Undo', run: () => void notes.undoMove(moved) }
+    // A new id means another space, so different people see it now.
+    const otherPeople = moved.to.id !== moved.from.id
+    if (otherPeople && roleOf(target) !== 'private') {
+      toast(<>Moved to <b>{target.name}</b>. Everyone in this list can see it now.</>, undo, 6000)
+    } else if (otherPeople && source && roleOf(source) !== 'private') {
+      toast(<>Moved to <b>{target.name}</b>. It's gone for the others in <b>{source.name}</b>.</>, undo, 6000)
+    } else {
+      toast(<>Moved to <b>{target.name}</b></>, undo)
+    }
   }
 
   /** After a voice memo: show where the new notes went, and offer to take the whole thing back. */
@@ -161,12 +185,12 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
     toast(summarize(changes), { label: 'Undo', run: () => void notes.undoVoice(result) })
   }
 
-  // Rows can only move within their space — the server refuses anything else.
-  const moveTargets = (item: Item) => sections.filter((s) => s.id !== item.sectionId && s.spaceId === section?.spaceId)
+  // Any other section, shared or not: across spaces Notes re-creates the note there.
+  const moveTargets = (item: Item) => sections.filter((s) => s.id !== item.sectionId)
 
   return (
     <div class="app">
-      <Rail sections={sections} sharedIds={sharedIds} activeId={section?.id ?? null} counts={counts} collapsed={collapsed || sections.length === 0}
+      <Rail sections={sections} sharedIds={sharedIds} activeId={section?.id ?? null} dropTargetId={dropTarget} counts={counts} collapsed={collapsed || sections.length === 0}
         me={session.email} onAccount={() => setOpen({ kind: 'account' })}
         onSelect={select} onAdd={() => setOpen({ kind: 'newSection' })}
         onReorder={(id, to) => {
@@ -191,7 +215,7 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
               </div>
               <button class="icon-btn" aria-label="Section menu" onClick={() => setOpen({ kind: 'sectionMenu' })}><MoreVert size={22} /></button>
             </header>
-            <ItemList items={items} now={now} actions={actions} fresh={fresh} laterOpen={laterOpen} onToggleLater={toggleLater} />
+            <ItemList items={items} now={now} actions={actions} fresh={fresh} laterOpen={laterOpen} onToggleLater={toggleLater} onDropHover={setDropTarget} />
             {welcome && (
               <aside class="welcome" aria-label="Welcome">
                 <span aria-hidden="true">👋</span>
@@ -276,8 +300,8 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
           onConfirm={() => { void notes.showNow(open.item); markFresh([open.item.id]) }} />
       )}
       {open?.kind === 'move' && (
-        <MoveSheet item={open.item} sections={moveTargets(open.item)} onClose={close}
-          onMove={(id) => void notes.moveItemToSection(open.item.id, id)} />
+        <MoveSheet item={open.item} sections={moveTargets(open.item)} sharedIds={sharedIds} onClose={close}
+          onMove={(id) => void moveTo(open.item, id)} />
       )}
       {open?.kind === 'account' && (
         <AccountSheet session={session} status={status} onSignOut={onSignOut} onToast={toast} onClose={close}

@@ -15,6 +15,8 @@ export interface ItemActions {
   /** Ask, then bring a note from Later onto the list. */
   showNow: (item: Item) => void
   editSchedule: (item: Item) => void
+  /** Dropped onto a section in the rail. */
+  moveTo: (item: Item, sectionId: string) => void
 }
 
 /** How long a ticked repeating note shows its tick before it goes to Later. */
@@ -25,9 +27,11 @@ const TICK_MS = 450
  * so a row lands in exactly one place. Later is sorted by the day each note comes back; only the
  * list above it can be dragged.
  */
-export function ItemList({ items, now, actions, fresh, laterOpen, onToggleLater }: {
+export function ItemList({ items, now, actions, fresh, laterOpen, onToggleLater, onDropHover }: {
   items: Item[]; now: number; actions: ItemActions; fresh: ReadonlySet<string>
   laterOpen: boolean; onToggleLater: () => void
+  /** The section a dragged note is held over, for the rail to light up; null when none. */
+  onDropHover: (sectionId: string | null) => void
 }) {
   const active = items.filter((i) => !isWaiting(i, now))
   const waiting = items.filter((i) => isWaiting(i, now)).sort((a, b) => a.dueAt! - b.dueAt!)
@@ -41,7 +45,12 @@ export function ItemList({ items, now, actions, fresh, laterOpen, onToggleLater 
       const rest = active.filter((i) => i.id !== id)
       actions.reorder(id, rest[to - 1] ?? null, rest[to] ?? null)
     },
+    dropTargetAt: sectionAt,
+    onDrop: (id, sectionId) => { const it = items.find((i) => i.id === id); if (it) actions.moveTo(it, sectionId) },
   })
+  const target = drag?.target ?? null
+  useEffect(() => onDropHover(target), [target])
+  const dragged = target ? items.find((i) => i.id === drag!.id) : undefined
 
   // Bring the newest addition into view once it has rendered — once per batch, so the list
   // doesn't jump back to it while the glow is still running. The first fresh id in rendered
@@ -60,7 +69,7 @@ export function ItemList({ items, now, actions, fresh, laterOpen, onToggleLater 
 
   const row = (item: Item) => (
     <Row key={item.id} item={item} now={now} actions={actions} bind={bind(item.id)} fresh={fresh.has(item.id)} inLater={isWaiting(item, now)}
-      dy={offsetFor(item.id)} dragging={drag?.id === item.id} anyDragging={!!drag}
+      dy={offsetFor(item.id)} dragging={drag?.id === item.id} lifted={!!target && drag?.id === item.id} anyDragging={!!drag}
       dx={swipe?.id === item.id ? swipe.dx : 0} />
   )
 
@@ -73,19 +82,31 @@ export function ItemList({ items, now, actions, fresh, laterOpen, onToggleLater 
         </button>
       )}
       {shownWaiting.map(row)}
+      {/* Over a section the row stays in place and this chip follows the finger: the list clips
+          anything dragged out of it sideways. Fixed, so it escapes that clip. */}
+      {dragged && drag && <div class="drag-chip" style={{ left: `${drag.x + 14}px`, top: `${drag.y - 20}px` }}>{displayText(dragged)}</div>}
     </div>
   )
 }
 
-function Row({ item, now, actions, bind, dy, dx, dragging, anyDragging, fresh, inLater }: {
+/** The rail entry under a screen point: entries that take a drop carry data-drop-section. */
+function sectionAt(x: number, y: number): string | null {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-drop-section]')) {
+    const r = el.getBoundingClientRect()
+    if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return el.dataset.dropSection ?? null
+  }
+  return null
+}
+
+function Row({ item, now, actions, bind, dy, dx, dragging, lifted, anyDragging, fresh, inLater }: {
   item: Item; now: number; actions: ItemActions; bind: object
-  dy: number; dx: number; dragging: boolean; anyDragging: boolean; fresh: boolean; inLater: boolean
+  dy: number; dx: number; dragging: boolean; lifted: boolean; anyDragging: boolean; fresh: boolean; inLater: boolean
 }) {
   const [editing, setEditing] = useState(false)
   // A ticked repeating note shows its tick for a moment before it goes to Later.
   const [ticking, setTicking] = useState(false)
   const checked = item.isChecked || ticking
-  const cls = ['row', checked && 'checked', inLater && 'later', dragging && 'dragging', fresh && 'fresh'].filter(Boolean).join(' ')
+  const cls = ['row', checked && 'checked', inLater && 'later', dragging && 'dragging', lifted && 'lifted', fresh && 'fresh'].filter(Boolean).join(' ')
   function tick() {
     if (item.repeatWeeks == null || item.isChecked) { actions.toggle(item); return }
     if (ticking) return

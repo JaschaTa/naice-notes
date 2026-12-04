@@ -49,6 +49,24 @@ export interface Item extends SyncState {
   dueAt: number | null
   repeatWeeks: number | null
   deletedAt: string | null
+  /**
+   * Local only, never sent: on a copy made by a move across spaces, the original as it was. If the
+   * server refuses the copy (access to the target lost while offline), sync revives the original.
+   */
+  movedFrom?: Item
+}
+
+/** The original of a moved note back in its old place, with the copy's current content. */
+export function revivedOriginal(copy: Item, from: Item): Item {
+  return { ...copy, id: from.id, sectionId: from.sectionId, sortKey: from.sortKey, createdBy: from.createdBy, rev: from.rev, deletedAt: null, movedFrom: undefined }
+}
+
+/**
+ * A tombstone that keeps nothing of the note: members of a shared space can read tombstones until
+ * they are purged, so a copy taken back out of one shouldn't leave its text there.
+ */
+export function blankTombstone(item: Item): Item {
+  return { ...item, text: '', linkUrl: null, linkTitle: null, linkImageUrl: null, deletedAt: new Date().toISOString(), movedFrom: undefined }
 }
 
 export interface SectionRow {

@@ -1,7 +1,7 @@
 // Every local change the UI can make. Each one writes to the store (marking the row dirty) and
 // then asks for a sync; nothing here talks to the network directly, so it all works offline.
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
-import { bySortKey, type Item, type Section } from './model.ts'
+import { blankTombstone, bySortKey, revivedOriginal, type Item, type Section } from './model.ts'
 import { cameBack, nextDueAt } from './schedule.ts'
 import type { Store } from './store.ts'
 import type { VoiceChange } from './voice.ts'
@@ -289,15 +289,58 @@ export class Notes {
     this.requestSync()
   }
 
-  /** To another section in the same space, at its top. */
-  async moveItemToSection(id: string, sectionId: string): Promise<void> {
+  /**
+   * To another section, at its top. Within a space the row just changes section. Rows never
+   * change space on the server (supabase/README.md), so into or out of a shared section the note
+   * is re-created there under a new id and the old row tombstoned, in one write: the people who
+   * can see only one of the two sections see the note arrive or leave. Returns what undoMove needs.
+   */
+  async moveItemToSection(id: string, sectionId: string): Promise<MoveResult | null> {
     const item = await this.store.get('items', id)
-    if (!item || item.sectionId === sectionId) return
+    const target = await this.store.get('sections', sectionId)
+    if (!item || item.deletedAt || !target || target.deletedAt || item.sectionId === sectionId) return null
+    const source = await this.store.get('sections', item.sectionId)
     const first = (await this.items(sectionId))[0]
-    await this.store.write('items', { ...item, sectionId, sortKey: generateKeyBetween(null, first?.sortKey ?? null) })
+    const sortKey = generateKeyBetween(null, first?.sortKey ?? null)
+    if (source && source.spaceId === target.spaceId) {
+      const moved = { ...item, sectionId, sortKey }
+      await this.store.write('items', moved)
+      this.requestSync()
+      return { from: item, to: moved }
+    }
+    // A section not in the store is treated as another space: tombstone + insert is always allowed.
+    const copy: Item = { ...item, id: crypto.randomUUID(), sectionId, sortKey, createdBy: null, deletedAt: null, rev: null, dirty: 1, version: 0, movedFrom: item }
+    await this.store.writeAll([
+      { table: 'items', row: { ...item, deletedAt: new Date().toISOString() } },
+      { table: 'items', row: copy },
+    ])
+    this.requestSync()
+    return { from: item, to: copy }
+  }
+
+  /**
+   * Undo for moveItemToSection: the note goes back to its old place, keeping an edit or tick made
+   * in between. Across spaces the original is revived under its own id and the copy tombstoned
+   * blank, so nothing of the note stays behind in the other space. Does nothing if the note was
+   * deleted meanwhile.
+   */
+  async undoMove({ from, to }: MoveResult): Promise<void> {
+    const current = await this.store.get('items', to.id)
+    if (!current || current.deletedAt) return
+    if (to.id === from.id) {
+      await this.store.write('items', { ...current, sectionId: from.sectionId, sortKey: from.sortKey })
+    } else {
+      await this.store.writeAll([
+        { table: 'items', row: blankTombstone(current) },
+        { table: 'items', row: revivedOriginal(current, from) },
+      ])
+    }
     this.requestSync()
   }
 }
+
+/** What moveItemToSection did: the note as it was, and as it is now (another id after a move across spaces). */
+export interface MoveResult { from: Item; to: Item }
 
 /** What applyVoice did, for undoVoice: the rows it created and the notes it changed, as they were. */
 export interface VoiceResult { sectionIds: string[]; itemIds: string[]; before: Item[] }

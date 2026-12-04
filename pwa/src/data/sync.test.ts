@@ -113,6 +113,11 @@ class FakeRemote implements Remote {
       if (this.server.refuse.has(r.id) || !this.visible(this.server.spaceOfSection(r.section_id))) {
         throw new RemoteError('42501: rls', true)
       }
+      // Like guard_item_write(): an item never changes space.
+      const old = this.server.items.get(r.id)
+      if (old && this.server.spaceOfSection(old.section_id) !== this.server.spaceOfSection(r.section_id)) {
+        throw new RemoteError('23514: items cannot move between spaces', true)
+      }
     }
     for (const r of rows) {
       const old = this.server.items.get(r.id)
@@ -433,6 +438,84 @@ describe('sharing a section', () => {
     expect(await texts(b.notes, garden.id)).toEqual(['Seeds'])
   })
 
+  it('moves a private note into a shared section, for both people, as a new row', async () => {
+    const { a, b, garden } = await setup()
+    await a.sharing.share(garden, 'bob')
+    await b.engine.sync()
+    const diary = await a.notes.addSection('alice-private', 'Diary')
+    const secret = await a.notes.addItem(diary.id, 'Tulips', { dueAt: 5, repeatWeeks: 2 })
+    await a.engine.sync()
+    const moved = await a.notes.moveItemToSection(secret.id, garden.id)
+    await a.engine.sync(); await b.engine.sync()
+    expect(moved!.to.id).not.toBe(secret.id)
+    for (const d of [a, b]) expect(await texts(d.notes, garden.id)).toEqual(['Tulips', 'Seeds'])
+    expect(await texts(a.notes, diary.id)).toEqual([])
+    const [onB] = await b.notes.items(garden.id)
+    expect([onB.dueAt, onB.repeatWeeks, onB.createdBy]).toEqual([5, 2, 'alice'])
+    expect(server.items.get(secret.id)?.deleted_at).not.toBeNull()
+  })
+
+  it('lets a member move a note out of a shared section into their own', async () => {
+    const { a, b, garden } = await setup()
+    server.addSpace('bob-private', 'personal', 'bob')
+    await a.sharing.share(garden, 'bob')
+    await b.engine.sync()
+    const mine = await b.notes.addSection('bob-private', 'Mine')
+    const [seeds] = await b.notes.items(garden.id)
+    await b.notes.moveItemToSection(seeds.id, mine.id)
+    await b.engine.sync(); await a.engine.sync()
+    expect(await texts(b.notes, mine.id)).toEqual(['Seeds'])
+    expect(await texts(b.notes, garden.id)).toEqual([])
+    expect(await texts(a.notes, garden.id)).toEqual([])
+  })
+
+  it('undoes a move across spaces: the copy goes, the original comes back under its own id', async () => {
+    const { a, b, garden } = await setup()
+    await a.sharing.share(garden, 'bob')
+    const diary = await a.notes.addSection('alice-private', 'Diary')
+    const note = await a.notes.addItem(diary.id, 'Tulips')
+    await a.engine.sync()
+    const moved = await a.notes.moveItemToSection(note.id, garden.id)
+    await a.engine.sync()
+    await a.notes.updateItem(moved!.to.id, { isChecked: true }) // ticked in between: kept
+    await a.notes.undoMove(moved!)
+    await a.engine.sync(); await b.engine.sync()
+    const back = await a.notes.items(diary.id)
+    expect(back.map((i) => [i.id, i.text, i.isChecked])).toEqual([[note.id, 'Tulips', true]])
+    for (const d of [a, b]) expect(await texts(d.notes, garden.id)).toEqual(['Seeds'])
+    // Nothing of the note stays readable in the shared space's tombstone.
+    const left = server.items.get(moved!.to.id)!
+    expect([left.text, left.link_url, left.deleted_at != null]).toEqual(['', null, true])
+  })
+
+  it('puts a moved note back if the server refuses the copy (access lost while offline)', async () => {
+    const { a, b, garden } = await setup()
+    server.addSpace('bob-private', 'personal', 'bob')
+    await a.sharing.share(garden, 'bob')
+    await b.engine.sync()
+    const mine = await b.notes.addSection('bob-private', 'Mine')
+    const note = await b.notes.addItem(mine.id, 'Bulbs')
+    await b.engine.sync()
+    await a.sharing.unshare(garden) // Bob's phone hasn't heard yet
+    const moved = await b.notes.moveItemToSection(note.id, garden.id)
+    await b.engine.sync()
+    expect(await texts(b.notes, mine.id)).toEqual(['Bulbs'])
+    expect(server.items.get(note.id)?.deleted_at).toBeNull()
+    expect(server.items.has(moved!.to.id)).toBe(false)
+    expect(await b.store.dirty('items')).toEqual([])
+  })
+
+  it('a moved copy forgets its original once the server has it', async () => {
+    const { a, garden } = await setup()
+    await a.sharing.share(garden, 'bob')
+    const diary = await a.notes.addSection('alice-private', 'Diary')
+    const note = await a.notes.addItem(diary.id, 'Tulips')
+    const moved = await a.notes.moveItemToSection(note.id, garden.id)
+    expect((await a.store.get('items', moved!.to.id))?.movedFrom?.id).toBe(note.id)
+    await a.engine.sync()
+    expect((await a.store.get('items', moved!.to.id))?.movedFrom).toBeUndefined()
+  })
+
   it('the owner\'s delete removes it for both', async () => {
     const { a, b, garden } = await setup()
     await a.sharing.share(garden, 'bob')
@@ -467,6 +550,26 @@ describe('ordering', () => {
     await a.notes.moveItem(aa.id, c, b)
     expect(await texts(a.notes, s.id)).toEqual(['c', 'a', 'b'])
     expect((await a.store.dirty('items')).map((i) => i.text)).toEqual(['a'])
+  })
+
+  it('moves a note to another section of the same space under the same id, on top, and undoes it', async () => {
+    const server = new FakeServer()
+    server.addSpace('home', 'shared', 'alice')
+    const a = await device(server, 'alice')
+    const s = await a.notes.addSection('home', 'G')
+    const t = await a.notes.addSection('home', 'T')
+    const note = await a.notes.addItem(s.id, 'x')
+    await a.notes.addItem(t.id, 'y')
+    await a.engine.sync()
+    const moved = await a.notes.moveItemToSection(note.id, t.id)
+    await a.engine.sync()
+    expect(moved!.to.id).toBe(note.id)
+    expect(await texts(a.notes, t.id)).toEqual(['x', 'y'])
+    expect(server.items.get(note.id)?.section_id).toBe(t.id)
+    await a.notes.undoMove(moved!)
+    await a.engine.sync()
+    expect(await texts(a.notes, s.id)).toEqual(['x'])
+    expect(server.items.get(note.id)?.section_id).toBe(s.id)
   })
 
   it('survives equal keys from two devices inserting at the same spot', () => {

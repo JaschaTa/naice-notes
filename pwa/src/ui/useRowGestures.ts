@@ -7,6 +7,8 @@
 // Rules, matching Android:
 // - Long press (no movement) picks a row up; moving then reorders. Rows marked not draggable
 //   (waiting notes) are neither picked up nor used as drop targets.
+// - While dragging, a row held over a drop target (dropTargetAt) leaves the list order alone and is
+//   dropped there instead (onDrop): an item onto a section in the rail.
 // - A horizontal move first claims the gesture as a swipe; the row deletes only if the finger
 //   travelled at least SWIPE_DELETE_FRACTION of the row's width — a fast short flick doesn't.
 // - Any other early movement is a scroll, and the gesture is abandoned.
@@ -32,7 +34,11 @@ interface Gesture {
   height?: number
 }
 
-export interface DragView { id: string; dy: number; to: number; from: number; height: number; order: string[] }
+export interface DragView {
+  id: string; dy: number; to: number; from: number; height: number; order: string[]
+  /** Where the finger is, and the drop target under it (if any). */
+  x: number; y: number; target: string | null
+}
 export interface SwipeView { id: string; dx: number }
 
 export function useRowGestures(opts: {
@@ -42,6 +48,9 @@ export function useRowGestures(opts: {
   onSwipe?: (id: string) => void
   /** Rows the gesture may start on; defaults to ids. Swipe works on any row in this set. */
   swipeIds?: string[]
+  /** The drop target at a screen point, if any; checked on every move of a drag. */
+  dropTargetAt?: (x: number, y: number) => string | null
+  onDrop?: (id: string, target: string) => void
 }) {
   const g = useRef<Gesture | null>(null)
   const suppressClick = useRef(false)
@@ -85,7 +94,7 @@ export function useRowGestures(opts: {
     gesture.height = rects[gesture.from].height
     suppressClick.current = true
     navigator.vibrate?.(10)
-    setDrag({ id: gesture.id, dy: 0, from: gesture.from, to: gesture.from, height: gesture.height, order })
+    setDrag({ id: gesture.id, dy: 0, from: gesture.from, to: gesture.from, height: gesture.height, order, x: gesture.startX, y: gesture.startY, target: null })
   }
 
   function move(x: number, y: number) {
@@ -107,11 +116,15 @@ export function useRowGestures(opts: {
     }
     if (gesture.mode === 'swipe') setSwipe({ id: gesture.id, dx })
     if (gesture.mode === 'drag') {
+      const target = optsRef.current.dropTargetAt?.(x, y) ?? null
+      if (target && target !== dragRef.current?.target) navigator.vibrate?.(10)
       const centre = gesture.mids![gesture.from!] + dy
-      // Target = how many other rows' midpoints the dragged row's centre has passed.
+      // Target = how many other rows' midpoints the dragged row's centre has passed. Over a drop
+      // target the list stays as it was.
       let to = 0
-      gesture.mids!.forEach((mid, i) => { if (i !== gesture.from && centre > mid) to++ })
-      if (dragRef.current) setDrag({ ...dragRef.current, dy, to })
+      if (target) to = gesture.from!
+      else gesture.mids!.forEach((mid, i) => { if (i !== gesture.from && centre > mid) to++ })
+      if (dragRef.current) setDrag({ ...dragRef.current, dy, to, x, y, target })
     }
   }
 
@@ -129,7 +142,8 @@ export function useRowGestures(opts: {
     if (gesture.mode === 'drag') {
       const d = dragRef.current
       setDrag(null)
-      if (d && d.to !== d.from) optsRef.current.onReorder?.(d.id, d.to, d.order)
+      if (d?.target) optsRef.current.onDrop?.(d.id, d.target)
+      else if (d && d.to !== d.from) optsRef.current.onReorder?.(d.id, d.to, d.order)
     }
     // The click that follows touchend belongs to the gesture, not to whatever is under the finger.
     setTimeout(() => { suppressClick.current = false }, 0)
@@ -169,7 +183,7 @@ export function useRowGestures(opts: {
   /** translateY for a row while another (or it) is being dragged. */
   function offsetFor(id: string): number {
     if (!drag) return 0
-    if (id === drag.id) return drag.dy
+    if (id === drag.id) return drag.target ? 0 : drag.dy
     const i = drag.order.indexOf(id)
     if (i < 0) return 0
     if (drag.from < drag.to && i > drag.from && i <= drag.to) return -drag.height

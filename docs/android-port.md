@@ -66,3 +66,21 @@ with its tests (`pwa/src/data/schedule.test.ts`, the "schedule actions" block in
   null (was: today). Saving "Now" on a note that came back keeps its past `dueAt`. Menu label
   "Schedule…"/"Edit schedule…", composer button label "Schedule".
 - Widget: unchanged rule (Later notes excluded), but drop any due styling there too.
+
+## Move notes between lists, shared ones too (PWA 1.13.0, 2026-12-04)
+
+- **Move across spaces.** "Move to section…" offers every other section, shared ones included
+  (with the shared marker). Within a space the row just changes `sectionId`; into or out of a
+  shared section the server refuses that, so `Notes.moveItemToSection` tombstones the old row and
+  inserts a copy under a new id (text, tick, link fields, `dueAt`, `repeatWeeks`, `createdAt` kept;
+  `createdBy` left to the server) in one batch. Port to `NotesRepository` with the tests in
+  `pwa/src/data/sync.test.ts` ("moves a private note into a shared section…", "lets a member move
+  a note out…", "undoes a move across spaces…", "moves a note to another section of the same space…").
+- **Undo** in a "Moved to **X**" snackbar (into a shared section from another space: "Moved to **X**. Everyone in this list can see it now."; out of a shared section into another space: "Moved to **X**. It's gone for the others in **Y**."; between two shared ones only the first; both 6 s; no confirm step, by choice) (`Notes.undoMove`): same space, old section and sort
+  key back; across spaces, the copy is tombstoned and the original revived under its own id, keeping
+  an edit or tick made in between.
+- **Drag onto the rail.** Long-press a note as for reordering, then hold it over another section in
+  the rail: the entry scales up with an accent ring, the row fades in place and a chip with the
+  note's text follows the finger; letting go there moves it to the top of that section (you stay
+  on the current one). Not when the rail is hidden; Later notes aren't draggable (menu instead).
+  PWA: `pwa/src/ui/useRowGestures.ts` (`dropTargetAt`/`onDrop`), `ItemList.tsx`, `Rail.tsx`.

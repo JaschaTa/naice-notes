@@ -58,8 +58,8 @@ export function ClearSheet({ section, checked, total, onClearChecked, onClearAll
   )
 }
 
-export function MoveSheet({ item, sections, onMove, onClose }: {
-  item: Item; sections: Section[]; onMove: (sectionId: string) => void; onClose: () => void
+export function MoveSheet({ item, sections, sharedIds, onMove, onClose }: {
+  item: Item; sections: Section[]; sharedIds: Set<string>; onMove: (sectionId: string) => void; onClose: () => void
 }) {
   return (
     <Sheet onClose={onClose} label="Move to section">
@@ -67,7 +67,7 @@ export function MoveSheet({ item, sections, onMove, onClose }: {
       <p class="sub" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{displayText(item)}</p>
       {sections.map((s) => (
         <button key={s.id} class="move-row" onClick={() => { onClose(); onMove(s.id) }}>
-          <Tile section={s} />{s.name}
+          <Tile section={s} shared={sharedIds.has(s.id)} />{s.name}
         </button>
       ))}
       <div class="sheet-actions"><button class="btn text" onClick={onClose}>Cancel</button></div>

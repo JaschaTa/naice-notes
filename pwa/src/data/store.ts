@@ -84,14 +84,18 @@ export class Store {
 
   /**
    * Clears `dirty` after a successful push, but only if nothing was written since `version`
-   * was read. A pushed tombstone is removed outright: the server has it now.
+   * was read. A pushed tombstone is removed outright: the server has it now. A moved note's
+   * `movedFrom` goes too: the server took the copy, so there is nothing left to fall back to.
    */
   async markPushed(table: Table, id: string, version: number): Promise<void> {
     const tx = this.db.transaction(table, 'readwrite')
     const row = await tx.store.get(id)
     if (row && row.version === version) {
       if (row.deletedAt) await tx.store.delete(id)
-      else await tx.store.put({ ...row, dirty: 0 } as never)
+      else {
+        const { movedFrom: _, ...rest } = row as Item
+        await tx.store.put({ ...rest, dirty: 0 } as never)
+      }
     }
     await tx.done
   }

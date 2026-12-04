@@ -2,7 +2,7 @@
 // supabase/README.md): last write wins per row, the server's rev orders everything, deletes are
 // tombstones.
 import {
-  itemFromRow, itemToRow, sectionFromRow, sectionToRow,
+  itemFromRow, itemToRow, revivedOriginal, sectionFromRow, sectionToRow,
   type Item, type ItemRow, type Section, type SectionRow,
 } from './model.ts'
 import { RemoteError, type Remote } from './remote.ts'
@@ -106,6 +106,13 @@ export class SyncEngine {
         console.warn(`sync: server refused ${table} ${r.id}: ${e.message}`)
         await this.store.discard(table, r.id)
         await this.store.setMeta(CURSOR, 0)
+        // A note moved into a space we can no longer write to: rather than lose it, put the
+        // original back where it was (its tombstone may already be out, so push once more).
+        const moved = (r as Item).movedFrom
+        if (table === 'items' && moved) {
+          await this.store.write('items', revivedOriginal(r as Item, moved))
+          this.again = true
+        }
       }
     }
   }

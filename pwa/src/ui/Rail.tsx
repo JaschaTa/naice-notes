@@ -4,11 +4,13 @@ import { Tile } from './Tile.tsx'
 import { useRowGestures } from './useRowGestures.ts'
 
 /** A quiet sidebar in the app's own neutrals, set off from the list by a hairline like the header's. */
-export function Rail({ sections, sharedIds, activeId, counts, collapsed, me, onSelect, onAdd, onReorder, onAccount }: {
+export function Rail({ sections, sharedIds, activeId, dropTargetId, counts, collapsed, me, onSelect, onAdd, onReorder, onAccount }: {
   sections: Section[]
   /** Sections someone else can see too; their tiles carry a marker. */
   sharedIds: Set<string>
   activeId: string | null
+  /** The section a dragged note is held over. */
+  dropTargetId: string | null
   counts: Map<string, SectionCounts>
   collapsed: boolean
   onSelect: (id: string) => void
@@ -29,8 +31,10 @@ export function Rail({ sections, sharedIds, activeId, counts, collapsed, me, onS
         const active = s.id === activeId
         const c = counts.get(s.id)
         const dy = offsetFor(s.id)
+        const cls = ['rail-entry', drag?.id === s.id && 'dragging', dropTargetId === s.id && 'drop-target'].filter(Boolean).join(' ')
         return (
-          <button key={s.id} {...bind(s.id)} class={drag?.id === s.id ? 'rail-entry dragging' : 'rail-entry'}
+          // Every other section takes a note dragged out of the list (ItemList's sectionAt).
+          <button key={s.id} {...bind(s.id)} data-drop-section={active ? undefined : s.id} class={cls}
             style={{ transform: dy ? `translateY(${dy}px)` : undefined, transition: drag && drag.id !== s.id ? 'transform .15s' : undefined }}
             onClick={() => onSelect(s.id)} aria-current={active ? 'page' : undefined} aria-label={sharedIds.has(s.id) ? `${s.name} (shared)` : s.name}>
             {active && <span class="rail-indicator" />}
