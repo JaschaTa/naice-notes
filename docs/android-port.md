@@ -89,3 +89,12 @@ with its tests (`pwa/src/data/schedule.test.ts`, the "schedule actions" block in
   note's text follows the finger; letting go there moves it to the top of that section (you stay
   on the current one). Not when the rail is hidden; Later notes aren't draggable (menu instead).
   PWA: `pwa/src/ui/useRowGestures.ts` (`dropTargetAt`/`onDrop`), `ItemList.tsx`, `Rail.tsx`.
+
+## Rail indicator and repeat tooltip wording (PWA 1.13.1–1.13.2, 2026-12-04)
+
+- **Rail selection pill centred on the tile**: it sat 4 px high (`top: 6px`); now the entry's top
+  padding plus half of tile height minus pill height (`.rail-indicator` in `pwa/src/index.css`).
+  Check whether Android's rail has the same offset.
+- **Repeat tooltip on a note that's on the list**: "Due since Nov 16." / "Due today." (was "On your
+  list since…"), and "Once you tick it off, it's due again in **4 weeks**." without the date (was
+  "…comes back in 4 weeks, on Fri, Jan 1"). `describe` in `pwa/src/ui/ItemList.tsx`.

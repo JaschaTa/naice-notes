@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { displayText, linkDomain } from '../data/display.ts'
 import type { Item } from '../data/model.ts'
-import { formatDay, formatSince, formatWeeks, isDue, isWaiting, nextDueAt, repeatLabel, startOfDayIn } from '../data/schedule.ts'
+import { formatDay, formatSince, formatWeeks, isDue, isWaiting, repeatLabel, startOfDayIn } from '../data/schedule.ts'
 import { CheckCircle, ChevronRight, EventIcon, HistoryIcon, LinkIcon, MoreVert, RadioUnchecked, RepeatIcon, ShowNowIcon } from './icons.tsx'
 import { useRowGestures } from './useRowGestures.ts'
 
@@ -240,7 +240,7 @@ function describe(item: Item, now: number): { title: string; lines: ComponentChi
   const back = item.dueAt != null && !item.isChecked ? formatSince(item.dueAt, now) : null
   if (repeat == null) return { title: `Back on your list ${back}`, lines: [] }
   const lines: ComponentChildren[] = []
-  if (back) lines.push(`On your list ${back === 'today' ? 'since today' : back}.`)
-  lines.push(<>When you tick it off, it comes back in <b>{formatWeeks(repeat)}</b>, on <b>{formatDay(nextDueAt(now, repeat))}</b>.</>)
+  if (back) lines.push(back === 'today' ? 'Due today.' : `Due ${back}.`)
+  lines.push(<>Once you tick it off, it's due again in <b>{formatWeeks(repeat)}</b>.</>)
   return { title: repeatLabel(repeat), lines }
 }
