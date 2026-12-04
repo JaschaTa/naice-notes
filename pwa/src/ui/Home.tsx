@@ -4,6 +4,7 @@ import type { VoiceResult } from '../data/notes.ts'
 import type { VoiceChange } from '../data/voice.ts'
 import { bySortKey } from '../data/model.ts'
 import { countsBySection, formatDay, formatWeeks, isWaiting, nextComeBack, totalsBySection } from '../data/schedule.ts'
+import { displayText, snippet } from '../data/display.ts'
 import type { Session } from '../data/session.ts'
 import type { SyncStatus } from '../data/sync.ts'
 import { MoreVert } from './icons.tsx'
@@ -143,7 +144,7 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
     delete: async (item) => {
       const removed = await notes.deleteItem(item.id)
       // Undo restores the same note, sort key and all, so it returns to where it was.
-      if (removed) toast(`Deleted "${(item.text || 'Item').slice(0, 30)}"`, { label: 'Undo', run: () => void notes.restoreItem(removed) })
+      if (removed) toast(`Deleted "${snippet(item.text || 'Item', 30)}"`, { label: 'Undo', run: () => void notes.restoreItem(removed) })
     },
     reorder: (id, before, after) => void notes.moveItem(id, before, after),
     openMenu: (item) => setOpen({ kind: 'itemMenu', item }),
@@ -163,14 +164,16 @@ export function Home({ session, isNew, onSignOut, onDeleted }: {
     const moved = await notes.moveItemToSection(item.id, sectionId)
     if (!moved || !target) return
     const undo = { label: 'Undo', run: () => void notes.undoMove(moved) }
+    // Short enough that the longest message below fits the snackbar (three lines) on a small phone.
+    const what = `"${snippet(displayText(item), 24)}"`
     // A new id means another space, so different people see it now.
     const otherPeople = moved.to.id !== moved.from.id
     if (otherPeople && roleOf(target) !== 'private') {
-      toast(<>Moved to <b>{target.name}</b>. Everyone in this list can see it now.</>, undo, 6000)
+      toast(<>Moved {what} to <b>{target.name}</b>. Everyone there can see it now.</>, undo, 6000)
     } else if (otherPeople && source && roleOf(source) !== 'private') {
-      toast(<>Moved to <b>{target.name}</b>. It's gone for the others in <b>{source.name}</b>.</>, undo, 6000)
+      toast(<>Moved {what} to <b>{target.name}</b>. Gone for the others in <b>{source.name}</b>.</>, undo, 6000)
     } else {
-      toast(<>Moved to <b>{target.name}</b></>, undo)
+      toast(<>Moved {what} to <b>{target.name}</b></>, undo)
     }
   }
 

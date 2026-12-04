@@ -67,7 +67,7 @@ with its tests (`pwa/src/data/schedule.test.ts`, the "schedule actions" block in
   "Schedule…"/"Edit schedule…", composer button label "Schedule".
 - Widget: unchanged rule (Later notes excluded), but drop any due styling there too.
 
-## Move notes between lists, shared ones too (PWA 1.13.0, 2026-12-04)
+## Move notes between lists, shared ones too (PWA 1.13.0–1.13.1, 2026-12-04)
 
 - **Move across spaces.** "Move to section…" offers every other section, shared ones included
   (with the shared marker). Within a space the row just changes `sectionId`; into or out of a
@@ -76,7 +76,12 @@ with its tests (`pwa/src/data/schedule.test.ts`, the "schedule actions" block in
   `createdBy` left to the server) in one batch. Port to `NotesRepository` with the tests in
   `pwa/src/data/sync.test.ts` ("moves a private note into a shared section…", "lets a member move
   a note out…", "undoes a move across spaces…", "moves a note to another section of the same space…").
-- **Undo** in a "Moved to **X**" snackbar (into a shared section from another space: "Moved to **X**. Everyone in this list can see it now."; out of a shared section into another space: "Moved to **X**. It's gone for the others in **Y**."; between two shared ones only the first; both 6 s; no confirm step, by choice) (`Notes.undoMove`): same space, old section and sort
+- **Undo** in a 'Moved "<note>" to **X**' snackbar, the note's text (link title for links) with
+  line breaks flattened and cut at 24 characters with "…", never through an emoji (`snippet` in
+  `pwa/src/data/display.ts`; the Deleted snackbar uses it too, at 30). Into a shared section from
+  another space it adds "Everyone there can see it now."; out of a shared section into another
+  space "Gone for the others in **Y**."; between two shared ones only the first; both 6 s. No
+  confirm step, by choice. The snackbar takes up to three lines (was two) (`Notes.undoMove`): same space, old section and sort
   key back; across spaces, the copy is tombstoned and the original revived under its own id, keeping
   an edit or tick made in between.
 - **Drag onto the rail.** Long-press a note as for reordering, then hold it over another section in

@@ -99,7 +99,8 @@ input, textarea { font-size: max(16px, 1em); }
 .rail-entry .tile { transition: transform .12s ease; }
 .rail-entry.drop-target .tile { transform: scale(1.12); box-shadow: 0 0 0 2px var(--rail-bg), 0 0 0 3.5px var(--accent); }
 .rail-entry.drop-target .rail-name { color: var(--on-surface); }
-.rail-indicator { position: absolute; left: 0; top: 6px; width: 3px; height: 30px; background: var(--on-surface); border-radius: 0 3px 3px 0; }
+/* Centred on the tile: the entry's 4 px top padding plus half of tile (42) minus pill (30). */
+.rail-indicator { position: absolute; left: 0; top: calc(4px + (42px - 30px) / 2); width: 3px; height: 30px; background: var(--on-surface); border-radius: 0 3px 3px 0; }
 .tile { position: relative; width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center;
   font-size: 22px; line-height: 1; transition: border-radius .15s; }
 .tile { background: color-mix(in srgb, var(--accent) 22%, transparent); }
@@ -370,7 +371,7 @@ input, textarea { font-size: max(16px, 1em); }
   max-width: 480px; display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 16px; border-radius: 10px;
   background: #313033; color: #f4eff4; font-size: 14px; box-shadow: 0 4px 12px rgb(0 0 0 / 0.25); animation: rise .2s ease; }
 /* Two lines at most: a date sentence ("back in a week, on Thu 10 Dec") mustn't lose its end. */
-.snackbar > span { flex: 1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.snackbar > span { flex: 1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .snackbar button { color: #d0bcff; font-weight: 600; padding: 8px; }
 .sync-dot { width: 8px; height: 8px; border-radius: 4px; margin: 0 6px; }
 .sync-dot.syncing { background: var(--outline); }

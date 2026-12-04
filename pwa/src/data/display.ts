@@ -55,6 +55,16 @@ export function firstGrapheme(input: string): string | null {
 }
 
 /**
+ * A note's text for one line of a message: whitespace and line breaks collapsed to single spaces,
+ * then cut to `max` characters with "…", never through an emoji.
+ */
+export function snippet(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  const chars = segmenter ? Array.from(segmenter.segment(flat), (s) => s.segment) : Array.from(flat)
+  return chars.length <= max ? flat : `${chars.slice(0, max).join('').trimEnd()}…`
+}
+
+/**
  * What a one-character icon field should hold after its text went from `current` to `raw`. A
  * text field appends, so with 🛒 in it, picking 🍳 delivers "🛒🍳" — the new part wins, or the
  * emoji keyboard would look dead. Anything else is read from the front.

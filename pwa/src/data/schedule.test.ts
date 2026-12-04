@@ -1,7 +1,7 @@
 // Ported from Android's ScheduleTest, PushedAtFormatTest, GraphemeTest, SectionGlyphTest and
 // ItemDisplayTextTest. Runs with TZ=Europe/Berlin (see package.json) so the DST case is real.
 import { describe, expect, it } from 'vitest'
-import { displayText, firstGrapheme, glyph, hasEmoji, linkDomain, nextIconInput } from './display.ts'
+import { displayText, firstGrapheme, glyph, hasEmoji, linkDomain, nextIconInput, snippet } from './display.ts'
 import {
   cameBack, countsBySection, dateInputToLocalStartOfDay, formatDueRelative, formatSince, isDue, isScheduled, isWaiting,
   nextComeBack, nextDueAt, startOfDayIn, totalsBySection,
@@ -105,6 +105,12 @@ describe('formatDueRelative', () => {
     const at = (days: number) => NOW + days * 86_400_000
     expect([0, 12, 21, -1, -3].map((d) => formatDueRelative(at(d), NOW))).toEqual(['today', 'in 12d', 'in 3w', 'yesterday', '3d ago'])
   })
+})
+
+describe('snippet', () => {
+  it('flattens line breaks and keeps short text whole', () => expect(snippet('  Milk\n\n and  eggs ', 24)).toBe('Milk and eggs'))
+  it('cuts long text with an ellipsis', () => expect(snippet('renew contents insurance policy', 14)).toBe('renew contents…'))
+  it('never splits an emoji', () => expect(snippet('ab👍🏽cd', 3)).toBe('ab👍🏽…'))
 })
 
 describe('glyph', () => {
