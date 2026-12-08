@@ -14,3 +14,7 @@ sdk.dir=/Users/you/Library/Android/sdk
 # (which goes through the same project) asks you to sign in.
 SUPABASE_URL=
 SUPABASE_ANON_KEY=
+
+# Optional: the address behind Account → Send feedback, the same as the PWA's LEGAL_EMAIL
+# (the Impressum's). Without it the row isn't shown.
+LEGAL_EMAIL=

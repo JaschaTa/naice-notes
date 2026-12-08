@@ -9,6 +9,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,13 +22,12 @@ import com.jt.naicenotes.BuildConfig
 import com.jt.naicenotes.data.sync.signInError
 import com.jt.naicenotes.sync.SyncController
 import com.jt.naicenotes.sync.SyncStatus
-import com.jt.naicenotes.ui.util.formatPushedAt
 import kotlinx.coroutines.launch
 
 /**
- * Sign in to sync, see whether it's working, sign out. Signing in for the first time *is*
- * creating the account (invite-only, enforced server-side); there's no password, only a
- * 6-digit code by email — the same flow as the PWA.
+ * Sign in to sync. Signing in for the first time *is* creating the account (invite-only,
+ * enforced server-side); there's no password, only a 6-digit code by email — the same flow as
+ * the PWA. Once signed in it closes: the signed-in view is [AccountSheet].
  */
 @Composable
 fun AccountDialog(sync: SyncController, onDismiss: () -> Unit) {
@@ -54,13 +54,15 @@ fun AccountDialog(sync: SyncController, onDismiss: () -> Unit) {
     }
 
     val signedIn = status is SyncStatus.Idle || status is SyncStatus.Syncing || status is SyncStatus.Failed
+    LaunchedEffect(signedIn) { if (signedIn) onDismiss() }
+    if (signedIn) return
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (signedIn) "Sync" else "Sign in to sync") },
+        title = { Text("Sign in to sync") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                when (val s = status) {
+                when (status) {
                     SyncStatus.Unconfigured -> Text("Sync isn't configured in this build.")
                     SyncStatus.SignedOut -> {
                         Text(
@@ -88,33 +90,7 @@ fun AccountDialog(sync: SyncController, onDismiss: () -> Unit) {
                             )
                         }
                     }
-                    is SyncStatus.Idle -> {
-                        Text("Signed in as ${s.email}")
-                        Text(
-                            s.lastSyncedAt?.let { "Last synced ${formatPushedAt(it)}" } ?: "Not synced yet",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (s.refused > 0) {
-                            Text(
-                                "${s.refused} change(s) were refused by the server and kept only on this phone.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                    is SyncStatus.Syncing -> {
-                        Text("Signed in as ${s.email}")
-                        Text("Syncing…", style = MaterialTheme.typography.bodySmall)
-                    }
-                    is SyncStatus.Failed -> {
-                        Text("Signed in as ${s.email}")
-                        Text(
-                            "Last attempt failed: ${s.message}. Changes are kept and sent on the next try.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
+                    else -> Unit
                 }
                 error?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -131,17 +107,11 @@ fun AccountDialog(sync: SyncController, onDismiss: () -> Unit) {
                     enabled = !busy && code.length == CODE_LENGTH,
                     onClick = { attempt { sync.verifyCode(email, code) } },
                 ) { Text("Sign in") }
-                signedIn -> TextButton(
-                    enabled = status !is SyncStatus.Syncing,
-                    onClick = { sync.requestNow() },
-                ) { Text("Sync now") }
                 else -> TextButton(onClick = onDismiss) { Text("Close") }
             }
         },
         dismissButton = {
-            if (signedIn) {
-                TextButton(onClick = { attempt { sync.signOut() } }) { Text("Sign out") }
-            } else if (codeSent) {
+            if (codeSent) {
                 TextButton(enabled = !busy, onClick = { attempt { sync.requestCode(email) } }) { Text("Resend") }
             } else {
                 TextButton(onClick = onDismiss) { Text("Cancel") }

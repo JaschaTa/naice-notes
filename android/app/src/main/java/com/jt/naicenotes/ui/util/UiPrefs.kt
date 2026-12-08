@@ -23,4 +23,14 @@ object UiPrefs {
     suspend fun setRailCollapsed(context: Context, collapsed: Boolean) {
         context.uiDataStore.edit { it[RAIL_COLLAPSED] = collapsed }
     }
+
+    /** Whether this account dismissed the welcome card on this phone, as the PWA's `welcomed.<user>`. */
+    fun observeWelcomed(context: Context, userId: String): Flow<Boolean> =
+        context.uiDataStore.data.map { it[welcomedKey(userId)] == true }
+
+    suspend fun setWelcomed(context: Context, userId: String) {
+        context.uiDataStore.edit { it[welcomedKey(userId)] = true }
+    }
+
+    private fun welcomedKey(userId: String) = booleanPreferencesKey("welcomed.$userId")
 }

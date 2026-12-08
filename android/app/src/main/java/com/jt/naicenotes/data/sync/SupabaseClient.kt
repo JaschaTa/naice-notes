@@ -33,6 +33,8 @@ data class AuthSession(
     val expiresAt: Long,
     val userId: String,
     val email: String,
+    /** When the account was made (GoTrue's ISO timestamp), for the welcome card. Null in sessions saved before it was kept. */
+    val createdAt: String? = null,
 )
 
 /**
@@ -53,6 +55,7 @@ class AuthStore(context: Context) {
             expiresAt = prefs.getLong(K_EXPIRES, 0),
             userId = prefs.getString(K_USER, "").orEmpty(),
             email = prefs.getString(K_EMAIL, "").orEmpty(),
+            createdAt = prefs.getString(K_CREATED, null),
         )
     }
 
@@ -64,6 +67,8 @@ class AuthStore(context: Context) {
             .putLong(K_EXPIRES, s.expiresAt)
             .putString(K_USER, s.userId)
             .putString(K_EMAIL, s.email)
+            // A refresh that doesn't carry the date keeps the one already stored.
+            .putString(K_CREATED, s.createdAt ?: prefs.getString(K_CREATED, null))
             .commit()
     }
 
@@ -79,6 +84,7 @@ class AuthStore(context: Context) {
         private const val K_EXPIRES = "expires_at"
         private const val K_USER = "user_id"
         private const val K_EMAIL = "email"
+        private const val K_CREATED = "created_at"
     }
 }
 
@@ -211,6 +217,7 @@ class SupabaseClient(
         expiresAt = t.expiresAt ?: (System.currentTimeMillis() / 1000 + t.expiresIn),
         userId = t.user.id,
         email = t.user.email.orEmpty(),
+        createdAt = t.user.createdAt,
     )
 
     // ── SyncRemote ──
@@ -334,6 +341,33 @@ class SupabaseClient(
     suspend fun leaveSpace(spaceId: String) {
         rpc("leave_space", """{"p_space":${quote(spaceId)}}""")
     }
+
+    // ── Account (supabase/migrations/20261129000000_invite_links.sql, functions/delete-account) ──
+
+    /** The caller's personal invite code; the server makes one on first use. */
+    suspend fun inviteCode(): String =
+        json.decodeFromString(kotlinx.serialization.serializer<String>(), rpc("my_invite_link", "{}"))
+
+    /**
+     * Deletes the account on the server. The body has to say DELETE as well, so a stray request
+     * with a valid session can't. The session is dead afterwards; the caller forgets it locally.
+     */
+    suspend fun deleteAccount() {
+        val b = base ?: throw IllegalStateException("Sync isn't configured in this build")
+        authorized { token ->
+            Request.Builder()
+                .url(b.newBuilder().addPathSegments("functions/v1/delete-account").build())
+                .rest(token)
+                .post("""{"confirm":"DELETE"}""".toRequestBody(JSON))
+                .build()
+        }
+    }
+
+    /**
+     * Forgets the session on this phone only, for when the server side is already gone. Under
+     * the refresh lock, so a refresh already in flight can't save the dead session back after.
+     */
+    suspend fun forgetSession() = refreshLock.withLock { authStore.clear() }
 
     /** Everyone in your shared spaces, plus open invites. */
     suspend fun spacePeople(): List<SpacePerson> =
@@ -475,7 +509,11 @@ class SupabaseClient(
     )
 
     @Serializable
-    private data class TokenUser(val id: String, val email: String? = null)
+    private data class TokenUser(
+        val id: String,
+        val email: String? = null,
+        @SerialName("created_at") val createdAt: String? = null,
+    )
 
     private companion object {
         val JSON = "application/json".toMediaType()

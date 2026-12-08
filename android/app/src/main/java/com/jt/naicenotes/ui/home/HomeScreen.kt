@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -110,6 +111,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -119,6 +123,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.jt.naicenotes.BuildConfig
+import com.jt.naicenotes.data.sync.isNewAccount
+import com.jt.naicenotes.widget.ClassicWidgetRenderer
 import com.jt.naicenotes.R
 import com.jt.naicenotes.data.entity.Item
 import com.jt.naicenotes.data.entity.Section
@@ -132,6 +138,9 @@ import com.jt.naicenotes.ui.common.PendingSchedule
 import com.jt.naicenotes.ui.common.ScheduleDialog
 import com.jt.naicenotes.ui.common.ClearItemsDialog
 import com.jt.naicenotes.ui.common.AccountDialog
+import com.jt.naicenotes.ui.common.AccountSheet
+import com.jt.naicenotes.ui.common.Avatar
+import com.jt.naicenotes.ui.common.DeleteAccountSheet
 import com.jt.naicenotes.ui.common.SectionRole
 import com.jt.naicenotes.ui.common.ShareDialog
 import com.jt.naicenotes.ui.common.ShareStep
@@ -157,6 +166,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.flowOf
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.math.abs
@@ -203,6 +213,8 @@ private sealed interface HomeDialog {
     data class MoveItem(val item: Item) : HomeDialog
     data class EditTimer(val item: Item) : HomeDialog
     data object Account : HomeDialog
+    data object DeleteAccount : HomeDialog
+    data object AccountDeleted : HomeDialog
     data class Share(val step: ShareStep = ShareStep.MAIN) : HomeDialog
     data class Voice(val audio: File) : HomeDialog
 }
@@ -299,6 +311,13 @@ fun HomeScreen(
     }
     val sharedIds = sections.filter { roleOf(it) != SectionRole.PRIVATE }.mapTo(mutableSetOf()) { it.id }
 
+    // The welcome card, for an account made in the last day until it's dismissed (per account
+    // and phone), as on the web. The example lists it mentions are made by the server.
+    val userId = app.sync.userId
+    val welcomed by remember(userId) { userId?.let { UiPrefs.observeWelcomed(context, it) } ?: flowOf(true) }
+        .collectAsStateWithLifecycle(initialValue = true)
+    val showWelcome = signedIn && userId != null && !welcomed && isNewAccount(app.sync.accountCreatedAt, now)
+
     Scaffold(
         // The activity is edge-to-edge, so the window never resizes for the keyboard
         // and Compose owns the inset. Union rather than stacking a separate
@@ -334,6 +353,8 @@ fun HomeScreen(
                         sharedIds = sharedIds,
                         onSelect = { selectedId = it },
                         onNew = { dialog = HomeDialog.NewSection },
+                        accountEmail = if (signedIn) app.sync.email else null,
+                        onAccount = { dialog = HomeDialog.Account },
                         onReorder = { newOrder ->
                             scope.launch { repo.reorderSections(newOrder) }
                         },
@@ -400,6 +421,9 @@ fun HomeScreen(
                             }
                         },
                     )
+                    if (showWelcome && userId != null) {
+                        WelcomeCard(onDismiss = { scope.launch { UiPrefs.setWelcomed(context, userId) } })
+                    }
                     Composer(
                         section = selectedSection,
                         now = now,
@@ -455,7 +479,41 @@ fun HomeScreen(
     }
 
     if (dialog == HomeDialog.Account) {
-        AccountDialog(sync = app.sync, onDismiss = { dialog = null })
+        if (signedIn) {
+            AccountSheet(
+                sync = app.sync,
+                onDelete = { dialog = HomeDialog.DeleteAccount },
+                onMessage = { message ->
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+                    }
+                },
+                onDismiss = { dialog = null },
+            )
+        } else {
+            AccountDialog(sync = app.sync, onDismiss = { dialog = null })
+        }
+    }
+    if (dialog == HomeDialog.DeleteAccount) {
+        DeleteAccountSheet(
+            sync = app.sync,
+            sections = sections,
+            roleOf = ::roleOf,
+            onDeleted = {
+                scope.launch { ClassicWidgetRenderer.renderAll(context.applicationContext) }
+                dialog = HomeDialog.AccountDeleted
+            },
+            onDismiss = { dialog = null },
+        )
+    }
+    if (dialog == HomeDialog.AccountDeleted) {
+        AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("Your account is deleted") },
+            text = { Text("Everything is gone from our server and from this phone. Thanks for trying Naice Notes.") },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text("OK") } },
+        )
     }
     (dialog as? HomeDialog.Voice)?.let { voice ->
         VoiceSheet(
@@ -675,7 +733,7 @@ private fun ChannelHeader(
                 // App-level rather than about this section, so set apart below a divider.
                 HorizontalDivider()
                 DropdownMenuItem(
-                    text = { Text("Sync & account") },
+                    text = { Text("Account") },
                     onClick = { menuOpen = false; onAccount() },
                 )
             }
@@ -728,6 +786,9 @@ private fun SectionRail(
     sharedIds: Set<Long>,
     onSelect: (Long) -> Unit,
     onNew: () -> Unit,
+    /** Signed in: whose account the foot shows. Null shows "Sign in". */
+    accountEmail: String?,
+    onAccount: () -> Unit,
     onReorder: (List<Long>) -> Unit,
 ) {
     // The Claude section is held out of the reorderable list entirely: it always renders
@@ -767,8 +828,9 @@ private fun SectionRail(
 
     val railColor = Brand.colors.rail
     val line = MaterialTheme.colorScheme.outlineVariant
-    LazyColumn(
-        state = lazyListState,
+    // The sections scroll; "You" stays at the foot, below them when there's room and pinned to
+    // the bottom when there isn't, as the PWA's `.rail-me`.
+    Column(
         modifier = Modifier
             .width(width)
             .fillMaxHeight()
@@ -781,9 +843,14 @@ private fun SectionRail(
             // Tiles keep their full size while the width animates, so without this they
             // spill over the content during the transition.
             .clipToBounds(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+    LazyColumn(
+        state = lazyListState,
+        modifier = Modifier.weight(1f),
         contentPadding = PaddingValues(
             top = insets.calculateTopPadding() + 8.dp,
-            bottom = insets.calculateBottomPadding() + 8.dp,
+            bottom = 8.dp,
         ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -818,6 +885,90 @@ private fun SectionRail(
             )
         }
         item("new") { NewSectionTile(onClick = onNew) }
+    }
+    RailAccount(
+        email = accountEmail,
+        onClick = onAccount,
+        modifier = Modifier.padding(top = 10.dp, bottom = insets.calculateBottomPadding() + 8.dp),
+    )
+    }
+}
+
+/** The foot of the rail: your initial and "You", or "Sign in" while signed out. */
+@Composable
+private fun RailAccount(email: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = "Account", onClick = onClick)
+            .then(modifier),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (email != null) {
+            Avatar(email)
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.Person,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Text(
+            text = if (email != null) "You" else "Sign in",
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
+            modifier = Modifier.padding(top = 3.dp),
+        )
+    }
+}
+
+/** For a new account: the lists it starts with are examples. Dismissed once per account and phone. */
+@Composable
+private fun WelcomeCard(onDismiss: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Brand.colors.accent.copy(alpha = 0.12f))
+            .semantics { contentDescription = "Welcome" },
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 36.dp, top = 12.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("👋", fontSize = 13.sp)
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)) {
+                        append("Welcome to Naice Notes!")
+                    }
+                    append(" These two lists are examples, change or delete them.")
+                },
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp)
+                .size(32.dp)
+                .clip(CircleShape)
+                .clickable(onClickLabel = "Dismiss", onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("✕", fontSize = 13.sp, color = MaterialTheme.colorScheme.outline)
+        }
     }
 }
 
@@ -1756,7 +1907,7 @@ private fun HomeDialogs(
         )
         is HomeDialog.Share -> Unit // drawn by HomeScreen, like Account
         is HomeDialog.Voice -> Unit // likewise
-        HomeDialog.Account -> Unit // drawn by HomeScreen, which has the app at hand
+        HomeDialog.Account, HomeDialog.DeleteAccount, HomeDialog.AccountDeleted -> Unit // drawn by HomeScreen, which has the app at hand
         null -> Unit
     }
 }

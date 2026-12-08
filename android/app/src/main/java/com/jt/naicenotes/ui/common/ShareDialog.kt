@@ -24,6 +24,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.jt.naicenotes.data.entity.Section
 import com.jt.naicenotes.data.sync.SpacePerson
+import com.jt.naicenotes.data.sync.WEB_HOST
 import com.jt.naicenotes.data.sync.sharingError
 import com.jt.naicenotes.sync.SyncController
 import kotlinx.coroutines.launch
@@ -32,8 +33,6 @@ import kotlinx.coroutines.launch
 enum class SectionRole { PRIVATE, OWNER, MEMBER }
 
 enum class ShareStep { MAIN, UNSHARE, LEAVE }
-
-private const val WEB_HOST = "naice-notes.com"
 
 /**
  * Share a private section; for a shared one, who's in it plus "Stop sharing" (owner) or

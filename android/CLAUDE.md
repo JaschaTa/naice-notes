@@ -194,11 +194,21 @@ Share target (`share/ShareTargetActivity`) accepts `text/plain`, extracts a URL 
 
 ## Section menu
 
-Three entries: **Clear…**, **Edit section…**, **Delete section** — plus **Share…** / **Sharing…** once signed in (never on the Claude section), and **Sync & account** below a divider, which is app-level rather than about the section and opens `AccountDialog`. In a section someone shared *with* you, **Leave section** replaces Delete — only the owner deletes. `ShareDialog` is a port of the PWA's `ShareSheet` (same wording, same three server functions); like there, these calls are online-only and sync before and after. A shared section shows a person badge on its rail tile and "· shared" in the header; the widget doesn't mark it yet. After a successful share both apps call the Edge Function `send-invite` (see `../supabase/README.md`), which emails the invitee — best-effort, a failed email never undoes the share.
+Three entries: **Clear…**, **Edit section…**, **Delete section** — plus **Share…** / **Sharing…** once signed in (never on the Claude section), and **Account** below a divider, which is app-level rather than about the section and opens the same thing as the rail's foot (see "Account"). In a section someone shared *with* you, **Leave section** replaces Delete — only the owner deletes. `ShareDialog` is a port of the PWA's `ShareSheet` (same wording, same three server functions); like there, these calls are online-only and sync before and after. A shared section shows a person badge on its rail tile and "· shared" in the header; the widget doesn't mark it yet. After a successful share both apps call the Edge Function `send-invite` (see `../supabase/README.md`), which emails the invitee — best-effort, a failed email never undoes the share.
 
 `SectionDialog` handles create *and* edit — name, icon, and (editing only) the Claude toggle, saved by one `updateSection` write. One dialog and one write on purpose: separate dialogs each wrote from a copy the others had already made stale. The Claude switch can only be turned **on**: the flag moves by designating another section, so it can't be switched off into a state where the composer's checkbox has nowhere to file a note.
 
 In `ClearItemsDialog` the choice **is** the confirmation — each option carries its own count, so the destructive one can't be mistaken for the tidy one, and clearing checked items doesn't cost two dialogs.
+
+## Account
+
+A port of the PWA's `AccountSheet` (same wording). The foot of the rail is **You** (your initial on a dark disc) once signed in, **Sign in** before; it stays at the bottom while the sections scroll above it. Signed out it opens `AccountDialog`, which is sign-in only and closes itself once the code is accepted. Signed in it opens `ui/common/AccountSheet`: email and sync state, **Share invite link** (RPC `my_invite_link` → `https://naice-notes.com/invite/#<code>`, Android share sheet), About (Privacy, Impressum, Send feedback), Sign out, Delete account…, version. Shared logic is in `data/sync/Account.kt`, tested case for case with the PWA's `account.test.ts` in `AccountTest`.
+
+- **Sign out keeps the notes** on the phone, unlike the web, which keeps nothing (see "Android sync").
+- **Delete account** lists private sections, owned shared sections ("deleted for them too", with the number of people when the server can be asked) and sections shared with you; typing DELETE in any case arms it. `SyncController.deleteAccount` calls the Edge Function `delete-account` with `{"confirm":"DELETE"}` **first**, and only then forgets the session and clears every table, all under the sync run lock so no run can push or pull in between. A failed server call touches nothing here. The Claude section goes too, in the personal build.
+- **Send feedback** is a `mailto:` to `BuildConfig.CONTACT_EMAIL`, from `LEGAL_EMAIL` in `local.properties` (the PWA's variable of the same name); blank hides the row.
+- **The welcome card** shows above the composer for an account made in the last day (`isNewAccount`, from GoTrue's `created_at`, now kept with the session) until dismissed, once per account and phone (`UiPrefs.welcomed.<user>`). Sessions saved before the date was kept never count as new.
+- Appearance comes with the next port; "Add to home screen" is web-only.
 
 ## Scheduled and repeating notes
 

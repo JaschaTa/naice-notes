@@ -13,11 +13,14 @@ import com.jt.naicenotes.NaiceNotesApp
 import com.jt.naicenotes.data.db.AppDatabase
 import com.jt.naicenotes.data.entity.Section
 import com.jt.naicenotes.data.sync.AuthStore
+import com.jt.naicenotes.data.sync.RemoteException
 import com.jt.naicenotes.data.sync.RoomSyncStore
 import com.jt.naicenotes.data.sync.SignedOutException
 import com.jt.naicenotes.data.sync.SupabaseClient
 import com.jt.naicenotes.data.sync.SyncEngine
+import com.jt.naicenotes.data.sync.inviteUrl
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 sealed interface SyncStatus {
@@ -52,7 +56,7 @@ sealed interface SyncStatus {
  */
 class SyncController(
     context: Context,
-    db: AppDatabase,
+    private val db: AppDatabase,
     private val scope: CoroutineScope,
     url: String,
     anonKey: String,
@@ -142,6 +146,9 @@ class SyncController(
 
     val email: String get() = client.session?.email.orEmpty()
 
+    /** When the account was made, for the welcome card; null for sessions from before it was kept. */
+    val accountCreatedAt: String? get() = client.session?.createdAt
+
     suspend fun people(): List<com.jt.naicenotes.data.sync.SpacePerson> = client.spacePeople()
 
     /**
@@ -206,6 +213,47 @@ class SyncController(
         val session = client.verifyCode(email.trim().lowercase(), code.trim())
         _status.value = SyncStatus.Idle(session.email, null)
         requestNow()
+    }
+
+    /** Your invite link (`https://naice-notes.com/invite/#<code>`). Online-only. */
+    suspend fun inviteLink(): String = inviteUrl(client.inviteCode())
+
+    /**
+     * An earlier delete failed on the network, so the server may have deleted the account and
+     * only the reply got lost. Then a retry comes back signed out, and that means "done".
+     */
+    private var deleteMayHaveLanded = false
+
+    /**
+     * Deletes the account on the server, then everything on this phone: every table (the Claude
+     * section too, in the personal build) and the session. Under [runLock], so no sync run can
+     * push or pull in between. The server deletes first: if that fails, nothing here is touched.
+     *
+     * Signed out on its own is *not* taken as deleted: a sign-out everywhere from the web gives
+     * the same answer, and wiping then would lose notes that haven't synced.
+     */
+    suspend fun deleteAccount() = runLock.withLock {
+        debounce?.cancel()
+        try {
+            client.deleteAccount()
+        } catch (e: SignedOutException) {
+            if (!deleteMayHaveLanded) throw e
+            Log.i(TAG, "Delete account: signed out after a lost reply, taking it as deleted")
+        } catch (e: RemoteException) {
+            if (!e.permanent) deleteMayHaveLanded = true
+            throw e
+        }
+        // The account is gone on the server; from here on this always ends signed out.
+        try {
+            client.forgetSession()
+            withContext(Dispatchers.IO) { db.clearAllTables() }
+        } catch (e: Exception) {
+            Log.w(TAG, "Delete account: local wipe failed — ${e::class.java.simpleName}: ${e.message}")
+        } finally {
+            deleteMayHaveLanded = false
+            lastSyncedAt = null
+            _status.value = SyncStatus.SignedOut
+        }
     }
 
     /** Notes stay on the phone; only the link to the server is forgotten. */

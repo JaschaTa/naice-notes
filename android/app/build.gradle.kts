@@ -45,6 +45,13 @@ android {
             "SUPABASE_ANON_KEY",
             "\"${localProps.getProperty("SUPABASE_ANON_KEY", "")}\"",
         )
+        // Account → Send feedback, the Impressum's address (the PWA's LEGAL_EMAIL). Public on the
+        // site, but the repo doesn't name the operator. Blank → the row isn't shown.
+        buildConfigField(
+            "String",
+            "CONTACT_EMAIL",
+            "\"${localProps.getProperty("LEGAL_EMAIL", "")}\"",
+        )
     }
 
     // Two editions from one codebase. Everything in src/main ships in both; only the vault
