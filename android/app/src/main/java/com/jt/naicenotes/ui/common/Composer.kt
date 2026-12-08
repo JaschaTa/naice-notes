@@ -321,11 +321,11 @@ fun Composer(
     }
 
     if (schedulingOpen) {
-        ScheduleDialog(
+        ScheduleSheet(
             initial = schedule,
-            now = now,
+            canClear = schedule.isArmed,
+            onSet = { schedule = it },
             onDismiss = { schedulingOpen = false },
-            onConfirm = { schedule = it; schedulingOpen = false },
         )
     }
 
@@ -445,9 +445,9 @@ fun Composer(
                             enabled = !sendToClaude,
                             armed = schedule.isArmed,
                             description = when {
-                                sendToClaude -> "Timer unavailable while sending to Claude"
-                                schedule.isArmed -> "Timer set — tap to change"
-                                else -> "Timer"
+                                sendToClaude -> "Schedule unavailable while sending to Claude"
+                                schedule.isArmed -> "Schedule set — tap to change"
+                                else -> "Schedule"
                             },
                         ) {
                             Icon(

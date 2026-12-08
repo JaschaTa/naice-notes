@@ -72,7 +72,7 @@ import com.jt.naicenotes.data.voice.item
 import com.jt.naicenotes.data.voice.resolveProposal
 import com.jt.naicenotes.ui.common.GripSheet
 import com.jt.naicenotes.ui.common.PendingSchedule
-import com.jt.naicenotes.ui.common.ScheduleDialog
+import com.jt.naicenotes.ui.common.ScheduleSheet
 import com.jt.naicenotes.ui.common.SectionTile
 import com.jt.naicenotes.ui.theme.ArmedGreen
 import com.jt.naicenotes.ui.theme.BRAND_COLOR
@@ -219,18 +219,17 @@ fun VoiceSheet(
             is VoiceChange.Schedule -> dated.dueAt to dated.repeatWeeks
             else -> null to null
         }
-        ScheduleDialog(
+        ScheduleSheet(
             initial = PendingSchedule(dueAt, repeatWeeks),
-            now = System.currentTimeMillis(),
+            canClear = dueAt != null || repeatWeeks != null,
             onDismiss = { editing = null },
-            onConfirm = { picked ->
+            onSet = { picked ->
                 val next = when (dated) {
                     is VoiceChange.Add -> dated.copy(dueAt = picked.dueAt, repeatWeeks = picked.repeatWeeks)
                     is VoiceChange.Schedule -> dated.copy(dueAt = picked.dueAt, repeatWeeks = picked.repeatWeeks)
                     else -> dated
                 }
                 state = review.copy(rows = review.rows.toMutableList().also { it[editIndex] = editRow.copy(change = next) })
-                editing = null
             },
         )
     }
@@ -429,7 +428,7 @@ private fun ChangeLine(
             is VoiceChange.Reset -> Chip("Done · next ${formatDueRelative(c.dueAt, System.currentTimeMillis())}", Modifier.alpha(chipAlpha))
             is VoiceChange.Uncheck -> Chip("Needed again", Modifier.alpha(chipAlpha))
             is VoiceChange.Existing -> Chip("Already on the list")
-            is VoiceChange.Activate -> Chip("Not due yet · make active", Modifier.alpha(chipAlpha), dated = true)
+            is VoiceChange.Activate -> Chip("In Later · show now", Modifier.alpha(chipAlpha), dated = true)
             else -> Unit
         }
         // A dated change shows its date as a chip; an undated new note only a quiet calendar.
@@ -442,7 +441,7 @@ private fun ChangeLine(
             val label = scheduleLabel(dueAt, repeatWeeks)
             if (label != null || c is VoiceChange.Schedule) {
                 Chip(
-                    text = label ?: "No timer",
+                    text = label ?: "No schedule",
                     modifier = Modifier.alpha(chipAlpha),
                     dated = true,
                     onClick = if (on) onDate else null,
@@ -455,7 +454,7 @@ private fun ChangeLine(
                         .clip(RoundedCornerShape(10.dp))
                         .clickable(enabled = on, onClick = onDate)
                         .alpha(if (on) 1f else 0.4f)
-                        .semantics { contentDescription = "Add a timer" },
+                        .semantics { contentDescription = "Schedule" },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Filled.DateRange, contentDescription = null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(19.dp))

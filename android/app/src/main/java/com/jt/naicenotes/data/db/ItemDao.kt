@@ -110,6 +110,14 @@ interface ItemDao {
     @Query("UPDATE items SET sortKey = :sortKey, $TOUCH WHERE id = :id")
     suspend fun setSortKey(id: Long, sortKey: String)
 
+    /** Only the date: ticking a repeating note mustn't write back a repeat changed elsewhere. */
+    @Query("UPDATE items SET dueAt = :dueAt, $TOUCH WHERE id = :id")
+    suspend fun setDueAt(id: Long, dueAt: Long?)
+
+    /** Out of Later onto the list at [sortKey]: the date goes, the repeat stays. */
+    @Query("UPDATE items SET dueAt = NULL, sortKey = :sortKey, $TOUCH WHERE id = :id")
+    suspend fun showNow(id: Long, sortKey: String)
+
     @Query("SELECT id, sortKey FROM items WHERE id IN (:ids)")
     suspend fun keysFor(ids: List<Long>): List<IdKey>
 

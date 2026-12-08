@@ -48,3 +48,46 @@ fun formatDueDate(
     locale: Locale = Locale.getDefault(),
 ): String = DateTimeFormatter.ofPattern("d MMM yyyy", locale)
     .format(Instant.ofEpochMilli(dueAt).atZone(zone))
+
+/** Whole calendar days from [from]'s local date to [to]'s. */
+private fun calendarDaysBetween(from: Long, to: Long, zone: ZoneId): Long =
+    ChronoUnit.DAYS.between(
+        Instant.ofEpochMilli(from).atZone(zone).toLocalDate(),
+        Instant.ofEpochMilli(to).atZone(zone).toLocalDate(),
+    )
+
+/**
+ * How long a note has been back on the list: "today", "since yesterday", "since Tue" within the
+ * week, "since 24 Nov" after that. Calendar days, so just after midnight last night is yesterday.
+ */
+fun formatSince(
+    at: Long,
+    now: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String {
+    val days = calendarDaysBetween(at, now, zone)
+    val date = Instant.ofEpochMilli(at).atZone(zone)
+    return when {
+        days <= 0L -> "today"
+        days == 1L -> "since yesterday"
+        days < 7L -> "since ${DateTimeFormatter.ofPattern("EEE", locale).format(date).trimEnd('.')}"
+        else -> "since ${DateTimeFormatter.ofPattern("d MMM", locale).format(date).trimEnd('.')}"
+    }
+}
+
+/** "Thu 10 Dec": the day a note comes back, without the year the tooltip has no room for. */
+fun formatDay(
+    at: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String = DateTimeFormatter.ofPattern("EEE d MMM", locale).format(Instant.ofEpochMilli(at).atZone(zone))
+
+/** Whole calendar days until [at], for "in 5 days". */
+fun daysUntil(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long = calendarDaysBetween(now, at, zone)
+
+/** "a week", "3 weeks": a repeat interval in a sentence. */
+fun formatWeeks(n: Int): String = if (n == 1) "a week" else "$n weeks"
+
+/** "Repeats weekly", "Repeats every 3 weeks". */
+fun repeatLabel(n: Int): String = if (n == 1) "Repeats weekly" else "Repeats every $n weeks"

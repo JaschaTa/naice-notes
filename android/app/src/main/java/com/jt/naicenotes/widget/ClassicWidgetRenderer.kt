@@ -177,10 +177,10 @@ object ClassicWidgetRenderer {
             rv.setViewVisibility(R.id.empty_state, View.VISIBLE)
             rv.setTextViewText(
                 R.id.empty_state,
-                // A section holding only not-yet-due notes isn't empty, and saying so sends
-                // you into the app to look for what you already filed.
+                // A section holding only notes in Later isn't empty, and saying so sends you
+                // into the app to look for what you already filed.
                 if (waitingCount > 0) {
-                    "Nothing due in ${active.name}"
+                    "Only Later notes in ${active.name}"
                 } else {
                     "No items in ${active.name}"
                 },

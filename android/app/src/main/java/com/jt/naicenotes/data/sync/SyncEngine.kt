@@ -18,8 +18,11 @@ interface SyncRemote {
     suspend fun upsertSections(rows: List<SectionRow>)
     suspend fun upsertItems(rows: List<ItemRow>)
 
-    /** Sets deleted_at on existing rows; ids the server doesn't have are a no-op. */
-    suspend fun tombstone(table: Table, ids: List<String>)
+    /**
+     * Sets deleted_at on existing rows; ids the server doesn't have are a no-op. [blank] (items
+     * only) also empties the text and link, so nothing of the note stays readable in the tombstone.
+     */
+    suspend fun tombstone(table: Table, ids: List<String>, blank: Boolean = false)
 
     enum class Table(val path: String) { SECTIONS("sections"), ITEMS("items") }
 }
@@ -161,15 +164,20 @@ class SyncEngine(
         val pending = store.pendingDeletes()
         if (pending.isEmpty()) return
         // Items before sections: once a section is tombstoned its items go with it anyway.
-        for ((kind, table) in listOf(KIND_ITEM to SyncRemote.Table.ITEMS, KIND_SECTION to SyncRemote.Table.SECTIONS)) {
+        val kinds = listOf(
+            Triple(KIND_ITEM, SyncRemote.Table.ITEMS, false),
+            Triple(KIND_ITEM_BLANK, SyncRemote.Table.ITEMS, true),
+            Triple(KIND_SECTION, SyncRemote.Table.SECTIONS, false),
+        )
+        for ((kind, table, blank) in kinds) {
             for (batch in pending.filter { it.second == kind }.map { it.first }.chunked(BATCH)) {
                 try {
-                    remote.tombstone(table, batch)
+                    remote.tombstone(table, batch, blank)
                 } catch (e: RemoteException) {
                     if (!e.permanent) throw e
                     for (id in batch) {
                         try {
-                            remote.tombstone(table, listOf(id))
+                            remote.tombstone(table, listOf(id), blank)
                         } catch (e2: RemoteException) {
                             if (!e2.permanent) throw e2
                             // e.g. a member deleting a shared section, which only the owner may.
@@ -274,5 +282,6 @@ class SyncEngine(
 
         const val KIND_SECTION = "section"
         const val KIND_ITEM = "item"
+        const val KIND_ITEM_BLANK = "item_blank"
     }
 }

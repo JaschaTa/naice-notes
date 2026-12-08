@@ -44,3 +44,21 @@ fun nextIconInput(current: String?, raw: String): String? {
         raw.startsWith(existing)
     return firstGrapheme(if (appended) raw.removePrefix(existing) else raw)
 }
+
+/**
+ * A note's text for one line of a message (the move and delete snackbars), a port of the PWA's
+ * `snippet`: whitespace and line breaks collapsed to single spaces, then cut to [max] grapheme
+ * clusters with "…", never through an emoji.
+ */
+fun snippet(text: String, max: Int): String {
+    val flat = text.replace(Regex("\\s+"), " ").trim()
+    val boundaries = BreakIterator.getCharacterInstance()
+    boundaries.setText(flat)
+    var end = 0
+    repeat(max) {
+        val next = boundaries.following(end)
+        if (next == BreakIterator.DONE) return flat
+        end = next
+    }
+    return if (end >= flat.length) flat else flat.substring(0, end).trimEnd() + "…"
+}

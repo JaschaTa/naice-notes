@@ -1,17 +1,23 @@
 package com.jt.naicenotes.data.util
 
 import com.jt.naicenotes.data.db.SectionItemBucket
+import com.jt.naicenotes.data.db.keyBefore
+import com.jt.naicenotes.data.entity.Item
+import com.jt.naicenotes.data.sync.FractionalIndex
 import java.time.Instant
 import java.time.ZoneId
 
-/** Open notes in a section, and how many of those have come due. */
-data class SectionCounts(val open: Int, val due: Int)
+/**
+ * Open notes in a section. A note that came back from Later is an ordinary open note, so there
+ * is no separate due count (PWA 1.12: a date is a "show from" date, not a deadline).
+ */
+data class SectionCounts(val open: Int)
 
 /** What the clear dialog needs to name its two options. */
 data class SectionTotals(val checked: Int, val total: Int)
 
 /**
- * Folds the item buckets into per-section open/due counts at [now].
+ * Folds the item buckets into per-section open counts at [now].
  *
  * The query can't do this itself: it would need `now` as a parameter, and a Room Flow built
  * with a bound argument keeps returning results for the value it was created with. Grouping
@@ -26,11 +32,8 @@ fun countsBySection(buckets: List<SectionItemBucket>, now: Long): Map<Long, Sect
         if (bucket.isChecked) return@forEach
         val dueAt = bucket.dueAt
         if (dueAt != null && dueAt > now) return@forEach
-        val current = counts[bucket.sectionId] ?: SectionCounts(open = 0, due = 0)
-        counts[bucket.sectionId] = SectionCounts(
-            open = current.open + bucket.count,
-            due = current.due + if (dueAt != null) bucket.count else 0,
-        )
+        val current = counts[bucket.sectionId] ?: SectionCounts(open = 0)
+        counts[bucket.sectionId] = SectionCounts(open = current.open + bucket.count)
     }
     return counts
 }
@@ -91,3 +94,36 @@ fun startOfDayIn(from: Long, days: Long, zone: ZoneId = ZoneId.systemDefault()):
         .atStartOfDay(zone)
         .toInstant()
         .toEpochMilli()
+
+// ── Coming back from Later (ports of cameBack / nextComeBack / Notes.bringBack in the PWA) ──
+
+/**
+ * Open notes whose date passed after [since] and by [now]: they just came back from Later and go
+ * to the top of their list. [since] is the clock this phone last judged the list with, so each
+ * note comes back once per phone, however long the app was closed.
+ */
+fun cameBack(items: List<Item>, since: Long, now: Long): List<Item> =
+    items.filter { !it.isChecked && it.dueAt != null && it.dueAt > since && it.dueAt <= now }
+
+/** The soonest date still in Later, for waking the screen when that note comes back. */
+fun nextComeBack(items: List<Item>, now: Long): Long? =
+    items.mapNotNull { it.dueAt }.filter { it > now }.minOrNull()
+
+/**
+ * The new sort keys for the notes that came back: above everything else in their section, the
+ * most recent first; nothing else moves. [live] is every note, in list order (`ITEM_ORDER`).
+ */
+fun comeBackKeys(live: List<Item>, since: Long, now: Long): List<Pair<Long, String>> {
+    val back = cameBack(live, since, now).sortedByDescending { it.dueAt }
+    if (back.isEmpty()) return emptyList()
+    val ids = back.mapTo(mutableSetOf()) { it.id }
+    return back.groupBy { it.sectionId }.flatMap { (sectionId, moving) ->
+        val first = live.firstOrNull { it.sectionId == sectionId && it.id !in ids }?.sortKey
+        val keys = FractionalIndex.nKeysBetween(null, first?.takeIf(FractionalIndex::isValid), moving.size)
+        moving.mapIndexed { n, item -> item.id to keys[n] }
+    }
+}
+
+/** "Show now": a key above every other note of the section ([sectionItems] in list order). */
+fun showNowKey(sectionItems: List<Item>, id: Long): String =
+    keyBefore(sectionItems.firstOrNull { it.id != id }?.sortKey)

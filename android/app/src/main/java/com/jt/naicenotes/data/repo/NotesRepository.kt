@@ -8,7 +8,9 @@ import com.jt.naicenotes.data.entity.Item
 import com.jt.naicenotes.data.entity.PendingDelete
 import com.jt.naicenotes.data.entity.Section
 import com.jt.naicenotes.data.remote.LinkDetector
+import com.jt.naicenotes.data.util.comeBackKeys
 import com.jt.naicenotes.data.util.nextDueAt
+import com.jt.naicenotes.data.util.showNowKey
 import com.jt.naicenotes.data.voice.VoiceChange
 import com.jt.naicenotes.data.voice.VoiceResult
 import com.jt.naicenotes.data.voice.VoiceTarget
@@ -196,13 +198,47 @@ class NotesRepository(
     }
 
     /**
-     * Start a repeating note's cycle again. Ticking one off deliberately doesn't do this —
-     * "done" and "owed again" are different claims, and only the second is worth guessing at.
+     * Ticking a repeating note: it isn't checked, it goes to Later and comes back one interval
+     * from [at]. Returns the date it comes back; undo is [setDueAt] with the old one. Only the
+     * date is written, so a repeat changed on another device meanwhile isn't overwritten.
      */
-    suspend fun resetTimer(item: Item, now: Long = System.currentTimeMillis()) {
-        val weeks = item.repeatWeeks ?: return
-        items.setSchedule(item.id, nextDueAt(now, weeks), weeks)
+    suspend fun doneForNow(item: Item, at: Long = System.currentTimeMillis()): Long? {
+        val weeks = item.repeatWeeks ?: return null
+        val next = nextDueAt(at, weeks)
+        items.setDueAt(item.id, next)
         onChange()
+        return next
+    }
+
+    suspend fun setDueAt(item: Item, dueAt: Long?) {
+        items.setDueAt(item.id, dueAt)
+        onChange()
+    }
+
+    /**
+     * "Show now": a note in Later comes onto the list at once, at the top, repeat kept. The date
+     * goes rather than becoming "now", so it doesn't look like one that came back by itself.
+     */
+    suspend fun showNow(item: Item) {
+        db.withTransaction {
+            val current = items.byId(item.id) ?: return@withTransaction
+            items.showNow(current.id, showNowKey(items.listBySection(current.sectionId), current.id))
+        }
+        onChange()
+    }
+
+    /**
+     * Notes whose date passed after [since] and by [now] come back to the top of their list, the
+     * most recent first, in one transaction. Returns their ids. It picks the notes from the
+     * database, not from the screen, and must only run on a copy pulled after [now]: a push sends
+     * the whole row, so an older copy would undo a tick, delete or edit made elsewhere meanwhile.
+     */
+    suspend fun bringBack(since: Long, now: Long): List<Long> {
+        val moved = db.withTransaction {
+            comeBackKeys(items.listAll(), since, now).onEach { (id, key) -> items.setSortKey(id, key) }
+        }
+        if (moved.isNotEmpty()) onChange()
+        return moved.map { it.first }
     }
 
     suspend fun toggleItem(item: Item) {
@@ -229,28 +265,52 @@ class NotesRepository(
     }
 
     /**
-     * Move an item to another section. Lands at the top, matching where a newly added item
-     * goes. Pushing to the inbox is deliberately not re-triggered: `pushedAt` already records
-     * whether this note reached the vault, and moving it between local sections doesn't change
-     * that — re-pushing on every move would duplicate tasks.
+     * To another section, at its top. Never into the Claude section: the UI doesn't offer it,
+     * since a note there that never reached the inbox would be sent by the next launch's retry. Within a space the row just changes section. Rows never
+     * change space on the server (supabase/README.md), so across that line the move is a
+     * tombstone of the old uuid plus the same local row under a new one: the people who can see
+     * only one of the two sections see the note arrive or leave. Returns what [undoMove] needs.
      */
-    suspend fun moveItemToSection(item: Item, targetSectionId: Long) {
-        if (item.sectionId == targetSectionId) return
-        db.withTransaction {
-            val source = sections.byId(item.sectionId)
-            val target = sections.byId(targetSectionId) ?: return@withTransaction
-            // The server refuses moving a row between spaces. Across that line a move is a
-            // delete of the old row plus a new one, so the old space stops showing it.
+    suspend fun moveItemToSection(item: Item, targetSectionId: Long): MoveResult? {
+        if (item.sectionId == targetSectionId) return null
+        val result = db.withTransaction {
+            val current = items.byId(item.id) ?: return@withTransaction null
+            val source = sections.byId(current.sectionId)
+            val target = sections.byId(targetSectionId) ?: return@withTransaction null
             val personal = outbox.personalSpaceId()
-            val uuid = if (source == null || spaceOf(source, personal) != spaceOf(target, personal)) {
-                outbox.queueDeletes(listOf(PendingDelete(item.uuid, PendingDelete.KIND_ITEM)))
+            val acrossSpaces = source == null || spaceOf(source, personal) != spaceOf(target, personal)
+            val uuid = if (acrossSpaces) {
+                outbox.queueDeletes(listOf(PendingDelete(current.uuid, PendingDelete.KIND_ITEM)))
                 UUID.randomUUID().toString()
             } else {
-                item.uuid
+                current.uuid
             }
-            items.moveToSectionTop(item.id, targetSectionId, uuid)
+            items.moveToSectionTop(current.id, targetSectionId, uuid)
+            MoveResult(from = current, uuid = uuid)
         }
-        onChange()
+        if (result != null) onChange()
+        return result
+    }
+
+    /**
+     * Undo for [moveItemToSection]: the note goes back to its old place, keeping an edit or tick
+     * made in between. Across spaces the original uuid is revived (its tombstone withdrawn, or
+     * the server row brought back by the next push) and the copy's uuid tombstoned **blank**, so
+     * nothing of the note stays behind in the other space. Does nothing if it was deleted meanwhile.
+     */
+    suspend fun undoMove(move: MoveResult) {
+        val done = db.withTransaction {
+            val current = items.byId(move.from.id) ?: return@withTransaction false
+            // Its old section went meanwhile (deleted, or its space vanished in a pull): stay put.
+            sections.byId(move.from.sectionId) ?: return@withTransaction false
+            if (move.uuid != move.from.uuid) {
+                outbox.queueDeletes(listOf(PendingDelete(current.uuid, PendingDelete.KIND_ITEM_BLANK)))
+                outbox.unqueueDelete(move.from.uuid)
+            }
+            items.setSection(current.id, move.from.sectionId, move.from.sortKey, move.from.uuid)
+            true
+        }
+        if (done) onChange()
     }
 
     /** Where a section syncs to: unassigned means "personal, at the next sync"; Claude means nowhere. */
@@ -402,3 +462,6 @@ class NotesRepository(
 
 /** An item owed to a remote inbox, paired with the section name the inbox wants reported. */
 data class PendingInboxItem(val item: Item, val sectionName: String)
+
+/** What [NotesRepository.moveItemToSection] did: the note as it was, and the uuid it has now (another one after a move across spaces). */
+data class MoveResult(val from: Item, val uuid: String)

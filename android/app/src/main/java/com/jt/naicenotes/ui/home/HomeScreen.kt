@@ -135,7 +135,7 @@ import com.jt.naicenotes.data.util.countsBySection
 import com.jt.naicenotes.data.util.totalsBySection
 import com.jt.naicenotes.ui.common.ConfirmDeleteDialog
 import com.jt.naicenotes.ui.common.PendingSchedule
-import com.jt.naicenotes.ui.common.ScheduleDialog
+import com.jt.naicenotes.ui.common.ScheduleSheet
 import com.jt.naicenotes.ui.common.ClearItemsDialog
 import com.jt.naicenotes.ui.common.AccountDialog
 import com.jt.naicenotes.ui.common.AccountSheet
@@ -151,12 +151,14 @@ import com.jt.naicenotes.ui.common.Composer
 import com.jt.naicenotes.data.voice.singleTarget
 import com.jt.naicenotes.data.voice.summarize
 import com.jt.naicenotes.ui.theme.Brand
-import com.jt.naicenotes.ui.theme.DueAmber
 import com.jt.naicenotes.ui.voice.VoiceSheet
 import java.io.File
 import com.jt.naicenotes.ui.util.UiPrefs
-import com.jt.naicenotes.ui.util.formatDueDate
-import com.jt.naicenotes.ui.util.formatDueRelative
+import com.jt.naicenotes.ui.util.daysUntil
+import com.jt.naicenotes.ui.util.formatDay
+import com.jt.naicenotes.ui.util.formatSince
+import com.jt.naicenotes.ui.util.formatWeeks
+import com.jt.naicenotes.ui.util.repeatLabel
 import com.jt.naicenotes.ui.util.formatPushedAt
 import com.jt.naicenotes.ui.util.rememberApp
 import com.jt.naicenotes.ui.util.rememberNow
@@ -170,6 +172,33 @@ import kotlinx.coroutines.flow.flowOf
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.math.abs
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.text.AnnotatedString
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
+import com.jt.naicenotes.ui.util.snippet
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.border
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.mutableStateMapOf
+import kotlin.math.min
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
 
 /**
  * Fraction of a row's width the finger must actually travel before a swipe deletes.
@@ -177,20 +206,18 @@ import kotlin.math.abs
  */
 private const val SWIPE_DELETE_FRACTION = 0.45f
 
+
 /**
  * Width of the section rail. Every section stays visible and one tap away, which is what the
  * horizontally-scrolling pill row couldn't promise once there were more than a handful.
  */
 private val RAIL_WIDTH = 70.dp
 
-/**
- * "This came due". Fixed rather than the coral: due-ness has to mean the same thing in every
- * section, and must never read as the app's accent.
- */
-private val DUE_COLOR = DueAmber
+/** How long a ticked repeating note shows its tick before it goes to Later (PWA `TICK_MS`). */
+private const val TICK_MS = 450L
 
-/** Leading bar on a due row, drawn rather than laid out so it can't shift the content. */
-private val DUE_BAR_WIDTH = 3.dp
+/** A repeating note's "back in a week" snackbar stays this long: a date takes a moment to read. */
+private const val REPEAT_SNACK_MS = 6_000L
 
 /**
  * A note this device just added gets a short light flash: snaps on, holds a beat, fades — 0.7s,
@@ -212,6 +239,7 @@ private sealed interface HomeDialog {
     data object ClearItems : HomeDialog
     data class MoveItem(val item: Item) : HomeDialog
     data class EditTimer(val item: Item) : HomeDialog
+    data class ShowNow(val item: Item) : HomeDialog
     data object Account : HomeDialog
     data object DeleteAccount : HomeDialog
     data object AccountDeleted : HomeDialog
@@ -238,11 +266,19 @@ fun HomeScreen(
     val itemBuckets by remember(repo) { repo.observeItemBuckets() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     // One clock for the whole screen: the list partition, the badges and the header all have
-    // to agree on what "now" is, or a row can be below the divider while the count says it
-    // isn't.
-    val now by rememberNow()
+    // to agree on what "now" is, or a row can be in Later while the count says it isn't. It
+    // also wakes when the next note in Later comes back, so that note shows up while open.
+    val wakeAt = itemBuckets.mapNotNull { it.dueAt }.filter { it > System.currentTimeMillis() }.minOrNull()
+    val now by rememberNow(wakeAt)
     val counts = countsBySection(itemBuckets, now)
     val totals = totalsBySection(itemBuckets)
+
+    // A note held for a drag, the finger (root coordinates) and the rail entries it can be dropped
+    // on: held over another section, the note moves there instead of reordering (PWA 1.13).
+    var heldItem by remember { mutableStateOf<Item?>(null) }
+    var finger by remember { mutableStateOf<Offset?>(null) }
+    var contentOrigin by remember { mutableStateOf(Offset.Zero) }
+    val railBounds = remember { mutableStateMapOf<Long, Rect>() }
 
     // Notes this device just added, highlighted until the newest has had its full flash. Ids
     // accumulate rather than replace, so a quick second add doesn't cut the first one short.
@@ -318,6 +354,120 @@ fun HomeScreen(
         .collectAsStateWithLifecycle(initialValue = true)
     val showWelcome = signedIn && userId != null && !welcomed && isNewAccount(app.sync.accountCreatedAt, now)
 
+    // The rail entry under a held note: any section but its own, and only while the rail shows.
+    val dropTarget: Long? = heldItem?.let { held ->
+        finger?.takeIf { railWidth > 0.dp }?.let { p ->
+            railBounds.entries.firstOrNull { (id, r) ->
+                // Never the Claude section: a note dropped there would be sent by the next
+                // launch's inbox retry, and only a note written there should ever be sent.
+                id != held.sectionId && r.contains(p) && sections.none { it.id == id && it.isClaudeSection }
+            }?.key
+        }
+    }
+
+    // Notes whose date passed since this phone last looked go to the top of their list, with the
+    // same flash as a new note. The last look is per phone and account; a first run moves nothing.
+    // Signed in, only on a copy pulled after `now`: a push sends whole rows, and an older copy
+    // would undo a tick, delete or edit made on another device or by a member meanwhile. So it
+    // waits for a sync that finished after `now` (asking for one if needed), and while offline it
+    // doesn't run at all. Signed out there's no other copy to wait for.
+    val lookAccount = userId ?: "local"
+    LaunchedEffect(now, syncStatus, lookAccount) {
+        val since = UiPrefs.lastLook(context, lookAccount)
+        if (since == null) {
+            UiPrefs.setLastLook(context, lookAccount, now)
+            return@LaunchedEffect
+        }
+        if (since >= now) return@LaunchedEffect
+        if (signedIn) {
+            val s = syncStatus as? com.jt.naicenotes.sync.SyncStatus.Idle ?: return@LaunchedEffect
+            val synced = s.lastSyncedAt
+            if (synced == null || synced < now) {
+                app.sync.requestNow()
+                return@LaunchedEffect
+            }
+        }
+        // Not cancellable: a status change mid-way would otherwise leave lastLook moved on and
+        // the notes never brought up on this phone.
+        val ids = withContext(NonCancellable) {
+            UiPrefs.setLastLook(context, lookAccount, now)
+            repo.bringBack(since, now)
+        }
+        if (ids.isNotEmpty()) freshIds = freshIds + ids
+    }
+
+    /** A snackbar for [ms] rather than Material's fixed 4 or 10 s; true if its action was used. */
+    suspend fun snackFor(message: String, action: String?, ms: Long): Boolean {
+        snackbarHostState.currentSnackbarData?.dismiss()
+        val result = withTimeoutOrNull(ms) {
+            snackbarHostState.showSnackbar(message, actionLabel = action, duration = SnackbarDuration.Indefinite)
+        }
+        if (result == null) snackbarHostState.currentSnackbarData?.dismiss()
+        return result == SnackbarResult.ActionPerformed
+    }
+
+    // Read through a State when the drag ends: the reorder library keeps the callbacks it was
+    // given when the drag began, and a captured value would still be the empty one from then.
+    val currentDropTarget by rememberUpdatedState(dropTarget)
+
+    /** Drag onto the rail or "Move to section…": the note goes to the top there; you stay put. */
+    fun moveTo(item: Item, targetId: Long) {
+        val target = sections.firstOrNull { it.id == targetId } ?: return
+        val source = sections.firstOrNull { it.id == item.sectionId }
+        scope.launch {
+            val moved = repo.moveItemToSection(item, targetId) ?: return@launch
+            // Short enough that the longest message fits three lines on a small phone.
+            val what = "\"${snippet(item.displayText, 24)}\""
+            // A new uuid means another space, so different people see it now.
+            val otherPeople = moved.uuid != moved.from.uuid
+            val (message, ms) = when {
+                otherPeople && roleOf(target) != SectionRole.PRIVATE ->
+                    "Moved $what to ${target.name}. Everyone there can see it now." to REPEAT_SNACK_MS
+                otherPeople && source != null && roleOf(source) != SectionRole.PRIVATE ->
+                    "Moved $what to ${target.name}. Gone for the others in ${source.name}." to REPEAT_SNACK_MS
+                else -> "Moved $what to ${target.name}" to 4_000L
+            }
+            if (snackFor(message, "Undo", ms)) repo.undoMove(moved)
+        }
+    }
+
+    /** Ticking a repeating note sends it to Later and says when it comes back; anything else toggles. */
+    fun tick(item: Item) {
+        val weeks = item.repeatWeeks
+        if (weeks == null || item.isChecked) {
+            scope.launch { repo.toggleItem(item) }
+            return
+        }
+        scope.launch {
+            val before = item.dueAt
+            val next = repo.doneForNow(item) ?: return@launch
+            if (snackFor("Repeating note: back in ${formatWeeks(weeks)}, on ${formatDay(next)}.", "Undo", REPEAT_SNACK_MS)) {
+                repo.setDueAt(item, before)
+            }
+        }
+    }
+
+    fun showNow(item: Item) {
+        scope.launch { repo.showNow(item) }
+        freshIds = freshIds + item.id
+    }
+
+    fun setSchedule(item: Item, schedule: PendingSchedule) {
+        val wasWaiting = item.isWaiting(now)
+        val dueAt = schedule.dueAt
+        scope.launch {
+            repo.setSchedule(item, dueAt, schedule.repeatWeeks)
+            // Out of Later by hand: to the top, as Show now does.
+            if (wasWaiting && (dueAt == null || dueAt <= now)) {
+                repo.showNow(item.copy(dueAt = dueAt, repeatWeeks = schedule.repeatWeeks))
+                freshIds = freshIds + item.id
+            }
+        }
+        if (dueAt != null && dueAt > now && !wasWaiting) {
+            scope.launch { snackFor("Moved to Later, back on ${formatDay(dueAt)}.", null, 4_000) }
+        }
+    }
+
     Scaffold(
         // The activity is edge-to-edge, so the window never resizes for the keyboard
         // and Compose owns the inset. Union rather than stacking a separate
@@ -338,6 +488,21 @@ fun HomeScreen(
         } else if (selectedSection != null) {
             // The rail runs the full height, under the status and navigation bars, and pads its
             // own list instead; only the column beside it takes the insets.
+            // Watches the finger without taking it, only while a note is held: the reorder library
+            // owns the gesture, this only needs to know where it is.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { contentOrigin = it.positionInRoot() }
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (heldItem != null) event.changes.firstOrNull()?.let { finger = contentOrigin + it.position }
+                            }
+                        }
+                    },
+            ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 // Dropped entirely at zero width rather than kept as a 0dp LazyColumn.
                 if (railWidth > 0.dp) {
@@ -354,6 +519,8 @@ fun HomeScreen(
                         onSelect = { selectedId = it },
                         onNew = { dialog = HomeDialog.NewSection },
                         accountEmail = if (signedIn) app.sync.email else null,
+                        dropTargetId = dropTarget,
+                        onBounds = { id, rect -> if (rect == null) railBounds.remove(id) else railBounds[id] = rect },
                         onAccount = { dialog = HomeDialog.Account },
                         onReorder = { newOrder ->
                             scope.launch { repo.reorderSections(newOrder) }
@@ -372,7 +539,7 @@ fun HomeScreen(
                 ) {
                     ChannelHeader(
                         section = selectedSection,
-                        counts = counts[selectedSection.id] ?: SectionCounts(open = 0, due = 0),
+                        counts = counts[selectedSection.id] ?: SectionCounts(open = 0),
                         accent = accent,
                         railCollapsed = railCollapsed,
                         onToggleRail = {
@@ -390,6 +557,9 @@ fun HomeScreen(
                         onShare = { step -> dialog = HomeDialog.Share(step) },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    val laterSection = selectedSection.id
+                    val laterOpen by remember(laterSection) { UiPrefs.observeLaterOpen(context, laterSection) }
+                        .collectAsStateWithLifecycle(initialValue = false)
                     ItemsList(
                         sectionId = selectedSection.id,
                         accent = accent,
@@ -400,15 +570,28 @@ fun HomeScreen(
                         isClaudeSection = selectedSection.isClaudeSection,
                         now = now,
                         freshIds = freshIds,
+                        laterOpen = laterOpen,
+                        onToggleLater = { scope.launch { UiPrefs.setLaterOpen(context, laterSection, !laterOpen) } },
+                        onTick = ::tick,
+                        onShowNow = { dialog = HomeDialog.ShowNow(it) },
                         onMoveRequested = { dialog = HomeDialog.MoveItem(it) },
-                        onEditTimerRequested = { dialog = HomeDialog.EditTimer(it) },
+                        onEditSchedule = { dialog = HomeDialog.EditTimer(it) },
+                        liftedId = heldItem?.id?.takeIf { dropTarget != null },
+                        onHold = { heldItem = it; finger = null },
+                        onRelease = { item ->
+                            val target = currentDropTarget
+                            heldItem = null
+                            finger = null
+                            if (target != null) moveTo(item, target)
+                            target != null
+                        },
                         onItemDeleted = { deletedItem ->
                             scope.launch {
                                 repo.deleteItem(deletedItem)
                                 // Dismiss any previous undo snackbar so the latest
                                 // delete always gets the full undo window.
                                 snackbarHostState.currentSnackbarData?.dismiss()
-                                val label = deletedItem.text.take(30).ifBlank { "Item" }
+                                val label = snippet(deletedItem.text.ifBlank { "Item" }, 30)
                                 val result = snackbarHostState.showSnackbar(
                                     message = "Deleted \"$label\"",
                                     actionLabel = "Undo",
@@ -474,6 +657,19 @@ fun HomeScreen(
                         },
                     )
                 }
+            }
+            // Over a section the row stays in place and this chip follows the finger.
+            val chipAt = finger
+            val chipItem = heldItem
+            if (dropTarget != null && chipAt != null && chipItem != null) {
+                DragChip(
+                    text = chipItem.displayText,
+                    modifier = Modifier.offset {
+                        val at = chipAt - contentOrigin
+                        IntOffset((at.x + 14.dp.toPx()).toInt(), (at.y - 20.dp.toPx()).toInt())
+                    },
+                )
+            }
             }
         }
     }
@@ -561,11 +757,13 @@ fun HomeScreen(
         sections = sections,
         onDismiss = { dialog = null },
         onMoveItem = { item, targetId ->
-            scope.launch { repo.moveItemToSection(item, targetId) }
+            moveTo(item, targetId)
             dialog = null
         },
-        onSetTimer = { item, schedule ->
-            scope.launch { repo.setSchedule(item, schedule.dueAt, schedule.repeatWeeks) }
+        sharedIds = sharedIds,
+        onSetTimer = { item, schedule -> setSchedule(item, schedule) },
+        onShowNow = { item ->
+            showNow(item)
             dialog = null
         },
         now = now,
@@ -666,14 +864,6 @@ private fun ChannelHeader(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (counts.due > 0) {
-                    Text(
-                        text = "· ${counts.due} due",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = DUE_COLOR,
-                    )
-                }
                 if (role != SectionRole.PRIVATE) {
                     Text(
                         text = "· shared",
@@ -789,6 +979,10 @@ private fun SectionRail(
     /** Signed in: whose account the foot shows. Null shows "Sign in". */
     accountEmail: String?,
     onAccount: () -> Unit,
+    /** The entry a held note is over, which lights up to take it. */
+    dropTargetId: Long?,
+    /** Where each entry is on screen (null once it's gone), for dropping a note onto it. */
+    onBounds: (Long, Rect?) -> Unit,
     onReorder: (List<Long>) -> Unit,
 ) {
     // The Claude section is held out of the reorderable list entirely: it always renders
@@ -859,8 +1053,10 @@ private fun SectionRail(
                 RailTile(
                     section = section,
                     isActive = section.id == selectedId,
-                    counts = counts[section.id] ?: SectionCounts(open = 0, due = 0),
+                    counts = counts[section.id] ?: SectionCounts(open = 0),
                     shared = section.id in sharedIds,
+                    dropTarget = section.id == dropTargetId,
+                    onBounds = onBounds,
                     dragHandleModifier = Modifier.longPressDraggableHandle(
                         onDragStopped = { onReorder(railSections.map { it.id }) },
                     ),
@@ -880,7 +1076,9 @@ private fun SectionRail(
             RailTile(
                 section = section,
                 isActive = section.id == selectedId,
-                counts = counts[section.id] ?: SectionCounts(open = 0, due = 0),
+                counts = counts[section.id] ?: SectionCounts(open = 0),
+                dropTarget = section.id == dropTargetId,
+                onBounds = onBounds,
                 onClick = { onSelect(section.id) },
             )
         }
@@ -892,6 +1090,24 @@ private fun SectionRail(
         modifier = Modifier.padding(top = 10.dp, bottom = insets.calculateBottomPadding() + 8.dp),
     )
     }
+}
+
+/** The held note's text next to the finger while it's over a section in the rail. */
+@Composable
+private fun DragChip(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .widthIn(max = 220.dp)
+            .shadow(6.dp, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    )
 }
 
 /** The foot of the rail: your initial and "You", or "Sign in" while signed out. */
@@ -983,25 +1199,31 @@ private fun RailTile(
     isActive: Boolean,
     counts: SectionCounts,
     shared: Boolean = false,
+    dropTarget: Boolean = false,
+    onBounds: (Long, Rect?) -> Unit = { _, _ -> },
     dragHandleModifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val brand = Brand.colors
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val scale by animateFloatAsState(if (dropTarget) 1.15f else 1f, label = "drop-scale")
+    DisposableEffect(section.id) { onDispose { onBounds(section.id, null) } }
 
     Box(
         modifier = dragHandleModifier
+            .onGloballyPositioned { onBounds(section.id, it.boundsInRoot()) }
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // Active indicator, flush to the rail's leading edge.
+        // Active indicator, flush to the rail's leading edge and centred on the 42dp tile (not
+        // on tile + name, which sat it low; PWA 1.13.1): (42 − 30) / 2 from the tile's top.
         if (isActive) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(top = 2.dp, bottom = 14.dp)
+                    .align(Alignment.TopStart)
+                    .padding(top = 6.dp)
                     .width(3.dp)
                     .height(30.dp)
                     .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
@@ -1013,14 +1235,23 @@ private fun RailTile(
             Box(contentAlignment = Alignment.TopEnd) {
                 SectionTile(
                     section = section,
+                    modifier = Modifier
+                        .graphicsLayer { scaleX = scale; scaleY = scale }
+                        .then(
+                            // Lit up to take a held note: an accent ring around the tile.
+                            if (dropTarget) {
+                                Modifier.border(2.dp, brand.accent, RoundedCornerShape(if (isActive) 15.dp else 13.dp))
+                            } else {
+                                Modifier
+                            },
+                        ),
                     corner = if (isActive) 15.dp else 13.dp,
                     active = isActive,
                     shared = shared,
                     backdrop = brand.rail,
                 )
 
-                // One style for every count: open notes, nothing else. Due ones show in the
-                // header and as amber rows, not here.
+                // One style for every count: open notes, nothing else.
                 if (counts.open > 0) {
                     Box(
                         modifier = Modifier
@@ -1122,8 +1353,17 @@ private fun ItemsList(
     isClaudeSection: Boolean,
     now: Long,
     freshIds: Set<Long>,
+    laterOpen: Boolean,
+    onToggleLater: () -> Unit,
+    onTick: (Item) -> Unit,
+    onShowNow: (Item) -> Unit,
     onMoveRequested: (Item) -> Unit,
-    onEditTimerRequested: (Item) -> Unit,
+    onEditSchedule: (Item) -> Unit,
+    /** The row held over another section: it fades in place while the chip follows the finger. */
+    liftedId: Long?,
+    onHold: (Item) -> Unit,
+    /** True if the note was dropped on a section (moved there), so it isn't reordered too. */
+    onRelease: (Item) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
     val dbItems by remember(sectionId) { repo.observeItems(sectionId) }
@@ -1146,10 +1386,14 @@ private fun ItemsList(
         }
     }
 
-    // Two blocks from one list and one clock, so they can't disagree: every row lands in
-    // exactly one of them. The rail learned this the hard way — two independently sourced
-    // lists can hold the same id for a frame, and a LazyColumn treats that as fatal.
-    val (active, waiting) = orderedItems.partition { !it.isWaiting(now) }
+    // The list, then a collapsible "Later" with the notes still to come, from one list and one
+    // clock, so every row lands in exactly one place. The rail learned this the hard way — two
+    // independently sourced lists can hold the same id for a frame, and a LazyColumn treats
+    // that as fatal. Later is sorted by the day each note comes back; only the list above it
+    // can be dragged.
+    val (active, waitingStored) = orderedItems.partition { !it.isWaiting(now) }
+    val waiting = waitingStored.sortedBy { it.dueAt }
+    val shownWaiting = if (laterOpen) waiting else emptyList()
 
     val lazyListState = rememberLazyListState()
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
@@ -1161,16 +1405,17 @@ private fun ItemsList(
     }
 
     // Bring the newest addition into view once it's in the list — the add and the Room emission
-    // race, so wait for it rather than assuming. Rendered index: active rows, the divider, then
-    // waiting ones. The first fresh row in that order is the topmost of a scanned batch.
+    // race, so wait for it rather than assuming. Rendered index: active rows, the Later header,
+    // then Later rows if open. The first fresh row in that order is the topmost of a batch.
     val currentNow by rememberUpdatedState(now)
+    val currentLaterOpen by rememberUpdatedState(laterOpen)
     LaunchedEffect(freshIds) {
         if (freshIds.isEmpty()) return@LaunchedEffect
         val index = withTimeoutOrNull(1_000) {
             snapshotFlow {
                 val (a, w) = orderedItems.partition { !it.isWaiting(currentNow) }
                 val inActive = a.indexOfFirst { it.id in freshIds }
-                val inWaiting = w.indexOfFirst { it.id in freshIds }
+                val inWaiting = if (currentLaterOpen) w.sortedBy { it.dueAt }.indexOfFirst { it.id in freshIds } else -1
                 when {
                     inActive >= 0 -> inActive
                     inWaiting >= 0 -> a.size + 1 + inWaiting
@@ -1184,31 +1429,50 @@ private fun ItemsList(
         if (index < first || index > last) lazyListState.animateScrollToItem(index)
     }
 
+    @Composable
+    fun Row(item: Item, inLater: Boolean, isDragging: Boolean, dragHandleModifier: Modifier) = ItemRow(
+        modifier = Modifier.graphicsLayer { alpha = if (item.id == liftedId) 0.35f else 1f },
+        item = item,
+        accent = accent,
+        now = now,
+        inLater = inLater,
+        isFresh = item.id in freshIds,
+        isDragging = isDragging,
+        canMove = canMove,
+        isClaudeSection = isClaudeSection,
+        dragHandleModifier = dragHandleModifier,
+        onToggle = { onTick(item) },
+        onShowNow = { onShowNow(item) },
+        onDelete = { onItemDeleted(item) },
+        onMove = { onMoveRequested(item) },
+        onEditSchedule = { onEditSchedule(item) },
+        onSaveText = { newText -> scope.launch { repo.updateItemText(item, newText) } },
+    )
+
     // The open/done counts moved to the channel header, so the list is now the whole surface.
+    // Clipped, so a row swiped sideways can't slide over the rail.
     LazyColumn(
         state = lazyListState,
-        modifier = modifier,
+        modifier = modifier.clipToBounds(),
     ) {
         items(active, key = { it.id }) { item ->
             ReorderableItem(reorderableState, key = item.id) { isDragging ->
-                ItemRow(
+                Row(
                     item = item,
-                    accent = accent,
-                    now = now,
-                    isFresh = item.id in freshIds,
+                    inLater = false,
                     isDragging = isDragging,
-                    canMove = canMove,
-                    isClaudeSection = isClaudeSection,
                     // Sent notes are receipts, so they don't reorder either.
                     dragHandleModifier = if (isClaudeSection) {
                         Modifier
                     } else {
                         Modifier.longPressDraggableHandle(
+                            onDragStarted = { onHold(item) },
                             onDragStopped = {
+                                if (onRelease(item)) return@longPressDraggableHandle
                                 scope.launch {
                                     // Only the active ids: `reorderItems` renumbers exactly
-                                    // what it's handed, so waiting rows keep their positions
-                                    // and a drag can't reshuffle the block below the divider.
+                                    // what it's handed, so Later rows keep their keys and a
+                                    // drag can't reshuffle them.
                                     repo.reorderItems(
                                         orderedItems.filterNot { it.isWaiting(now) }.map { it.id },
                                     )
@@ -1216,146 +1480,171 @@ private fun ItemsList(
                             },
                         )
                     },
-                    onToggle = { scope.launch { repo.toggleItem(item) } },
-                    onDelete = { onItemDeleted(item) },
-                    onMove = { onMoveRequested(item) },
-                    onEditTimer = { onEditTimerRequested(item) },
-                    onRemoveDue = { scope.launch { repo.setSchedule(item, null, null) } },
-                    onResetTimer = { scope.launch { repo.resetTimer(item, now) } },
-                    onMakeActiveNow = {
-                        scope.launch { repo.setSchedule(item, now, item.repeatWeeks) }
-                    },
-                    onSaveText = { newText ->
-                        scope.launch { repo.updateItemText(item, newText) }
-                    },
                 )
             }
         }
 
         if (waiting.isNotEmpty()) {
             // A String key can't collide with the Long ids around it.
-            item("not-due-divider") { NotDueDivider() }
+            item("later-head") { LaterHeader(count = waiting.size, open = laterOpen, onToggle = onToggleLater) }
         }
 
-        items(waiting, key = { it.id }) { item ->
-            ItemRow(
-                item = item,
-                accent = accent,
-                now = now,
-                isFresh = item.id in freshIds,
-                isDragging = false,
-                canMove = canMove,
-                isClaudeSection = isClaudeSection,
-                // Nothing to order down here: the block is sorted by when things come due.
-                dragHandleModifier = Modifier,
-                onToggle = { scope.launch { repo.toggleItem(item) } },
-                onDelete = { onItemDeleted(item) },
-                onMove = { onMoveRequested(item) },
-                onEditTimer = { onEditTimerRequested(item) },
-                onRemoveDue = { scope.launch { repo.setSchedule(item, null, null) } },
-                onResetTimer = { scope.launch { repo.resetTimer(item, now) } },
-                onMakeActiveNow = {
-                    scope.launch { repo.setSchedule(item, now, item.repeatWeeks) }
-                },
-                onSaveText = { newText ->
-                    scope.launch { repo.updateItemText(item, newText) }
-                },
-            )
+        items(shownWaiting, key = { it.id }) { item ->
+            // Nothing to order down here: Later is sorted by when things come back.
+            Row(item = item, inLater = true, isDragging = false, dragHandleModifier = Modifier)
         }
     }
 }
 
 /**
- * A rule, not a row. A filled band sat at the same weight as the notes under it and read as
- * one of them; a centred label between two rules can only be a boundary.
+ * "› Later 3 ———": the foot of the list, open or closed per section and phone. A rule after the
+ * label, so it reads as a boundary rather than as one more note.
  */
 @Composable
-private fun NotDueDivider() {
+private fun LaterHeader(count: Int, open: Boolean, onToggle: () -> Unit) {
+    val rotation by animateFloatAsState(if (open) 90f else 0f, label = "later-chevron")
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .clickable(onClickLabel = if (open) "Hide Later" else "Show Later", onClick = onToggle)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.outlineVariant,
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.outline,
+            modifier = Modifier
+                .size(18.dp)
+                .graphicsLayer { rotationZ = rotation },
         )
         Text(
-            text = "NOT DUE YET",
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.07.em,
-            ),
+            text = "LATER",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.07.em),
             color = MaterialTheme.colorScheme.outline,
         )
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.outlineVariant,
+        Text(
+            text = "$count",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.outline,
         )
+        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ItemRow(
+    modifier: Modifier = Modifier,
     item: Item,
     accent: Color,
     now: Long,
+    /** In Later: not on the list yet, so nothing to tick; Show now takes the tick's place. */
+    inLater: Boolean,
     isFresh: Boolean,
     isDragging: Boolean,
     canMove: Boolean,
     isClaudeSection: Boolean,
     dragHandleModifier: Modifier,
     onToggle: () -> Unit,
+    onShowNow: () -> Unit,
     onDelete: () -> Unit,
     onMove: () -> Unit,
-    onEditTimer: () -> Unit,
-    onRemoveDue: () -> Unit,
-    onResetTimer: () -> Unit,
-    onMakeActiveNow: () -> Unit,
+    onEditSchedule: () -> Unit,
     onSaveText: (String) -> Unit,
 ) {
-    val isDue = item.isDue(now)
-    val isWaiting = item.isWaiting(now)
-    // Material settles a swipe on fling velocity as well as distance, so a quick
-    // flick dismisses however short it was — the accidental-delete case. Material3
-    // 1.4 exposes no velocity knob, so gate on how far the finger actually travelled
-    // before release and veto anything shorter. positionalThreshold covers the
-    // slow-drag path; this covers the fling path.
-    var rowWidthPx by remember { mutableFloatStateOf(0f) }
-    val stateHolder = remember { arrayOfNulls<SwipeToDismissBoxState>(1) }
-
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.Settled) {
-                // Always allow springing back to rest.
-                true
-            } else if (isClaudeSection) {
-                // A receipt of something already sent isn't deletable from here.
-                false
-            } else {
-                val travelled = stateHolder[0]
-                    ?.let { state -> runCatching { abs(state.requireOffset()) }.getOrDefault(0f) }
-                    ?: 0f
-                val farEnough = rowWidthPx > 0f &&
-                    travelled >= rowWidthPx * SWIPE_DELETE_FRACTION
-                if (farEnough) onDelete()
-                farEnough
-            }
-        },
-        positionalThreshold = { totalDistance -> totalDistance * SWIPE_DELETE_FRACTION },
-    )
-    stateHolder[0] = dismissState
-
-    val bg = when {
-        isDragging -> MaterialTheme.colorScheme.surfaceContainerHigh
-        // Amber wash rather than the section accent: due has to mean the same thing in
-        // every section, and nine saturated accents would make it read as the section.
-        isDue -> DUE_COLOR.copy(alpha = 0.07f).compositeOver(MaterialTheme.colorScheme.surface)
-        else -> MaterialTheme.colorScheme.surface
+    // A ticked repeating note shows its tick for a moment before it goes to Later.
+    var ticking by remember(item.id) { mutableStateOf(false) }
+    val checked = item.isChecked || ticking
+    val tickScope = rememberCoroutineScope()
+    fun tick() {
+        if (item.repeatWeeks == null || item.isChecked) {
+            onToggle()
+            return
+        }
+        if (ticking) return
+        ticking = true
+        tickScope.launch {
+            delay(TICK_MS)
+            ticking = false
+            onToggle()
+        }
     }
+    // The finger's own travel at release decides, nothing else (android/CLAUDE.md ledger, v1.3
+    // and 1.14). Material settles on fling velocity as well, so a quick flick dismissed however
+    // short it was; and in Material3 1.4 its positional threshold isn't ours either (a release
+    // at 51 % of the row sprang back), with `confirmValueChange` not consulted by the
+    // `onDismiss` overload. So: released at SWIPE_DELETE_FRACTION or more, the row is slid off
+    // and deleted here; a dismissal Material reaches on its own with less travel is reset.
+    var rowWidthPx by remember { mutableFloatStateOf(0f) }
+    var fingerTravel by remember { mutableFloatStateOf(0f) }
+    var deleting by remember { mutableStateOf(false) }
+    val swipeScope = rememberCoroutineScope()
+    val dismissState = rememberSwipeToDismissBoxState()
+    fun deleteBySwipe(toStart: Boolean) {
+        if (deleting) return
+        deleting = true
+        swipeScope.launch {
+            // A frame later, so this takes over from Material's own settle rather than losing to it.
+            delay(16)
+            runCatching {
+                dismissState.dismiss(if (toStart) SwipeToDismissBoxValue.EndToStart else SwipeToDismissBoxValue.StartToEnd)
+            }
+            onDelete()
+        }
+    }
+
+    // Gmail-style swipe (PWA 1.14): what the row uncovers grows in with the travel; past the
+    // delete point the ground turns red, the icon pops and the phone ticks; back under it,
+    // it disarms. Read in composition, so only a row being swiped recomposes per frame.
+    val swipeOffset = runCatching { dismissState.requireOffset() }.getOrDefault(0f)
+    val swipeProgress = if (rowWidthPx > 0f) min(1f, abs(swipeOffset) / (rowWidthPx * SWIPE_DELETE_FRACTION)) else 0f
+    val armed = swipeProgress >= 1f
+    val iconPop = remember { Animatable(1f) }
+    val view = LocalView.current
+    LaunchedEffect(armed) {
+        if (!armed) {
+            iconPop.snapTo(1f)
+            return@LaunchedEffect
+        }
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        iconPop.animateTo(1.35f, tween(90))
+        iconPop.animateTo(1.15f, tween(120))
+    }
+    // A swipe is claimed only if the first move is within ~27° of horizontal (|dx| > 2·|dy|),
+    // not Material's 45°: a slightly slanted scroll shouldn't start one.
+    var swipeAllowed by remember { mutableStateOf(true) }
+    val swipeGate = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            swipeAllowed = true
+            fingerTravel = 0f
+            val slop = 8.dp.toPx()
+            var decided = false
+            var dx = 0f
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                val d = change.position - down.position
+                dx = d.x
+                fingerTravel = abs(d.x)
+                if (!decided && abs(d.x) + abs(d.y) > slop) {
+                    swipeAllowed = abs(d.x) > 2 * abs(d.y)
+                    decided = true
+                }
+            }
+            if (decided && swipeAllowed && !isClaudeSection && rowWidthPx > 0f &&
+                fingerTravel >= rowWidthPx * SWIPE_DELETE_FRACTION
+            ) {
+                deleteBySwipe(toStart = dx < 0f)
+            }
+        }
+    }
+
+    // No due styling (PWA 1.12): a note that came back is an ordinary note on the list.
+    val bg = if (isDragging) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface
 
     // Read only in the draw phase below, so the flash redraws the row without recomposing it.
     val glow = remember { Animatable(0f) }
@@ -1388,32 +1677,56 @@ private fun ItemRow(
     }
 
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
-        textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None,
-        fontWeight = if (isDue && !item.isChecked) FontWeight.SemiBold else null,
+        textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None,
         color = when {
-            item.isChecked -> MaterialTheme.colorScheme.onSurfaceVariant
-            // Waiting rows read as present-but-inert; it's the one state where the text
-            // itself is the signal, since there's no bar or wash down there.
-            isWaiting -> MaterialTheme.colorScheme.outline
+            checked -> MaterialTheme.colorScheme.onSurfaceVariant
+            // Later rows read as present-but-not-yet: muted text, nothing else.
+            inLater -> MaterialTheme.colorScheme.outline
             else -> MaterialTheme.colorScheme.onSurface
         },
     )
 
+    val ground by animateColorAsState(
+        if (armed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surfaceContainerHighest,
+        label = "swipe-ground",
+    )
+    val corner = with(LocalDensity.current) { min(16.dp.toPx(), abs(swipeOffset) / 4f).toDp() }
     SwipeToDismissBox(
         state = dismissState,
-        modifier = Modifier.onSizeChanged { rowWidthPx = it.width.toFloat() },
+        modifier = modifier
+            .onSizeChanged { rowWidthPx = it.width.toFloat() }
+            .then(swipeGate),
+        gesturesEnabled = swipeAllowed && !isClaudeSection,
+        onDismiss = { value ->
+            when {
+                deleting -> Unit
+                rowWidthPx > 0f && fingerTravel >= rowWidthPx * SWIPE_DELETE_FRACTION ->
+                    deleteBySwipe(toStart = value == SwipeToDismissBoxValue.EndToStart)
+                else -> swipeScope.launch { dismissState.reset() }
+            }
+        },
         backgroundContent = {
+            // A trash icon at the edge the row moves away from, on a neutral ground.
+            val fromStart = dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .background(ground)
                     .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.CenterEnd,
+                contentAlignment = if (fromStart) Alignment.CenterStart else Alignment.CenterEnd,
             ) {
-                Text(
-                    text = "Delete",
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.labelLarge,
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = null,
+                    tint = if (armed) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer {
+                            alpha = if (armed) 1f else 0.4f + 0.6f * swipeProgress
+                            val scale = if (armed) iconPop.value else 0.7f + 0.3f * swipeProgress
+                            scaleX = scale
+                            scaleY = scale
+                        },
                 )
             }
         },
@@ -1421,16 +1734,12 @@ private fun ItemRow(
         Row(
             modifier = dragHandleModifier
                 .fillMaxWidth()
+                // The moving row's corners round as it travels, up to 16dp.
+                .clip(RoundedCornerShape(corner))
                 .background(bg)
                 .drawBehind {
-                    // Over the background, under the content and the due bar.
+                    // Over the background, under the content.
                     if (glow.value > 0f) drawRect(glowColor.copy(alpha = FRESH_ALPHA * glow.value))
-                    if (isDue) {
-                        drawRect(
-                            color = DUE_COLOR,
-                            size = Size(DUE_BAR_WIDTH.toPx(), size.height),
-                        )
-                    }
                 }
                 .padding(horizontal = 16.dp, vertical = 0.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1442,10 +1751,25 @@ private fun ItemRow(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .then(if (isClaudeSection) Modifier else Modifier.clickable(onClick = onToggle)),
+                    .then(
+                        when {
+                            isClaudeSection -> Modifier
+                            inLater -> Modifier.clickable(onClickLabel = "Show now", onClick = onShowNow)
+                            else -> Modifier.clickable(onClick = ::tick)
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                if (item.isChecked) {
+                if (inLater) {
+                    // Not on the list yet, so nothing to tick: the only thing to do early is to
+                    // bring it onto the list.
+                    Icon(
+                        painter = painterResource(R.drawable.ic_show_now),
+                        contentDescription = "Show now",
+                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(22.dp),
+                    )
+                } else if (checked) {
                     Icon(
                         imageVector = Icons.Filled.CheckCircle,
                         contentDescription = "Checked",
@@ -1520,14 +1844,8 @@ private fun ItemRow(
                     )
                 }
             }
-            if (item.isScheduled && !editing) {
-                ScheduleBadge(
-                    item = item,
-                    now = now,
-                    onRemoveDue = onRemoveDue,
-                    onResetTimer = onResetTimer,
-                    onMakeActiveNow = onMakeActiveNow,
-                )
+            if (!editing && !ticking) {
+                ScheduleIcon(item = item, now = now, onEditSchedule = onEditSchedule)
             }
 
             // Delivery receipt. In the Claude section it shows whether or not the push has
@@ -1570,15 +1888,24 @@ private fun ItemRow(
                         expanded = actionsOpen,
                         onDismissRequest = { actionsOpen = false },
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(if (item.isChecked) "Mark as open" else "Mark as done") },
-                            onClick = { actionsOpen = false; onToggle() },
-                        )
+                        // A note in Later can't be ticked (it isn't on the list yet); it offers
+                        // Show now instead. Same entries and order as the PWA.
+                        if (inLater) {
+                            DropdownMenuItem(
+                                text = { Text("Show now…") },
+                                onClick = { actionsOpen = false; onShowNow() },
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text(if (item.isChecked) "Mark as open" else "Mark as done") },
+                                onClick = { actionsOpen = false; onToggle() },
+                            )
+                        }
                         // The composer can only schedule a note as it's written; this is how
-                        // one already on the list gets a timer, changes it, or loses it.
+                        // one already on the list gets a schedule, changes it, or loses it.
                         DropdownMenuItem(
-                            text = { Text(if (item.isScheduled) "Edit timer…" else "Add timer…") },
-                            onClick = { actionsOpen = false; onEditTimer() },
+                            text = { Text(if (item.isScheduled) "Edit schedule…" else "Schedule…") },
+                            onClick = { actionsOpen = false; onEditSchedule() },
                         )
                         if (item.isLink) {
                             DropdownMenuItem(
@@ -1651,30 +1978,24 @@ private fun RowScope.LinkContent(
 }
 
 /**
- * A scheduled note's glyph, and the one action that makes sense for the state it's in.
- *
- * Deliberately one action each rather than a menu: there is no un-recur, because a repeating
- * note that you want to stop repeating is a note you want gone. Delete already lives in the
- * row's ⋮ menu and isn't duplicated here.
+ * At most one small icon per row, as on the web: ↻ if ticking brings the note back, a calendar
+ * while a one-off waits in Later, a history clock once it has come back. Tapping shows in words
+ * what that means, and always the same one action, "Edit schedule…".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ScheduleBadge(
-    item: Item,
-    now: Long,
-    onRemoveDue: () -> Unit,
-    onResetTimer: () -> Unit,
-    onMakeActiveNow: () -> Unit,
-) {
+private fun ScheduleIcon(item: Item, now: Long, onEditSchedule: () -> Unit) {
+    val waiting = item.isWaiting(now)
+    val cameBack = !waiting && !item.isChecked && item.isDue(now)
+    if (item.repeatWeeks == null && !waiting && !cameBack) return
+    val icon = when {
+        item.repeatWeeks != null -> R.drawable.ic_repeat
+        waiting -> R.drawable.ic_event
+        else -> R.drawable.ic_history
+    }
+    val (title, lines) = describeSchedule(item, now)
     val tooltipState = rememberTooltipState(isPersistent = true)
     val scope = rememberCoroutineScope()
-    val waiting = item.isWaiting(now)
-
-    val glyph = when {
-        waiting -> "⏳"
-        item.isRecurring -> "🔁"
-        else -> "⏰"
-    }
 
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
@@ -1682,49 +2003,70 @@ private fun ScheduleBadge(
         hasAction = true,
         tooltip = {
             RichTooltip(
-                title = {
-                    Text(item.dueAt?.let { "Due ${formatDueRelative(it, now)}" } ?: "Repeating")
-                },
+                title = { Text(title) },
                 action = {
-                    val (label, act) = when {
-                        waiting -> "Make active now" to onMakeActiveNow
-                        item.isRecurring -> "Reset timer" to onResetTimer
-                        else -> "Remove due" to onRemoveDue
-                    }
-                    TextButton(
-                        onClick = { tooltipState.dismiss(); act() },
-                    ) { Text(label) }
+                    TextButton(onClick = { tooltipState.dismiss(); onEditSchedule() }) { Text("Edit schedule…") }
                 },
             ) {
-                Text(
-                    buildString {
-                        item.dueAt?.let { append(formatDueDate(it)) }
-                        item.repeatWeeks?.let {
-                            if (isNotEmpty()) append(" · ")
-                            append(if (it == 1) "repeats weekly" else "repeats every $it weeks")
-                        }
-                    },
-                )
+                if (lines.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { lines.forEach { Text(it) } }
+                }
             }
         },
     ) {
-        Text(
-            text = glyph,
-            style = MaterialTheme.typography.labelMedium,
+        Box(
             modifier = Modifier
+                .size(32.dp)
                 .clip(CircleShape)
-                .then(
-                    if (item.isDue(now)) {
-                        Modifier.background(DUE_COLOR.copy(alpha = 0.20f))
-                    } else {
-                        Modifier
-                    },
-                )
-                .clickable { scope.launch { tooltipState.show() } }
-                .padding(5.dp)
-                .semantics { contentDescription = "Schedule — tap for details" },
+                .clickable(onClickLabel = title) { scope.launch { tooltipState.show() } },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(icon),
+                contentDescription = title,
+                tint = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+    }
+}
+
+/** The tooltip's words, a port of `describe` in the PWA's ItemList.tsx. */
+private fun describeSchedule(item: Item, now: Long): Pair<String, List<AnnotatedString>> {
+    fun plain(text: String) = AnnotatedString(text)
+    val repeat = item.repeatWeeks
+    val dueAt = item.dueAt
+    if (dueAt != null && item.isWaiting(now)) {
+        val days = daysUntil(dueAt, now)
+        val whenText = if (days == 1L) "tomorrow" else "in $days days"
+        if (repeat != null) {
+            return repeatLabel(repeat) to listOf(
+                buildAnnotatedString {
+                    append("Back on ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(formatDay(dueAt)) }
+                    append(" ($whenText), at the top of your list.")
+                },
+            )
+        }
+        return if (days == 1L) {
+            "Back tomorrow" to listOf(plain("At the top of your list."))
+        } else {
+            "Back on ${formatDay(dueAt)}" to listOf(plain("In $days days, at the top of your list."))
+        }
+    }
+    val back = if (dueAt != null && !item.isChecked) formatSince(dueAt, now) else null
+    if (repeat == null) return "Back on your list ${back.orEmpty()}".trimEnd() to emptyList()
+    val lines = buildList {
+        if (back != null) add(plain(if (back == "today") "Due today." else "Due $back."))
+        add(
+            buildAnnotatedString {
+                append("Once you tick it off, it's due again in ")
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(formatWeeks(repeat)) }
+                append(".")
+            },
         )
     }
+    return repeatLabel(repeat) to lines
 }
 
 /**
@@ -1846,6 +2188,8 @@ private fun HomeDialogs(
     onDismiss: () -> Unit,
     onMoveItem: (Item, Long) -> Unit,
     onSetTimer: (Item, PendingSchedule) -> Unit,
+    onShowNow: (Item) -> Unit,
+    sharedIds: Set<Long>,
     now: Long,
     totals: SectionTotals,
     onCreateSection: (SectionEdit) -> Unit,
@@ -1893,18 +2237,47 @@ private fun HomeDialogs(
                 onClearAll = onClearAllNotes,
             )
         }
+        // Any other section, shared or not: across spaces the repository re-keys the note there.
         is HomeDialog.MoveItem -> MoveToSectionDialog(
             item = dialog.item,
-            sections = sections.filter { it.id != dialog.item.sectionId },
+            sections = sections.filter { it.id != dialog.item.sectionId && !it.isClaudeSection },
+            sharedIds = sharedIds,
             onDismiss = onDismiss,
             onConfirm = { targetId -> onMoveItem(dialog.item, targetId) },
         )
-        is HomeDialog.EditTimer -> ScheduleDialog(
+        is HomeDialog.EditTimer -> ScheduleSheet(
             initial = PendingSchedule(dialog.item.dueAt, dialog.item.repeatWeeks),
-            now = now,
+            subject = dialog.item.displayText,
+            canClear = dialog.item.isScheduled,
+            onSet = { onSetTimer(dialog.item, it) },
             onDismiss = onDismiss,
-            onConfirm = { onSetTimer(dialog.item, it) },
         )
+        is HomeDialog.ShowNow -> {
+            val item = dialog.item
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text("Show now?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(item.displayText, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            buildAnnotatedString {
+                                append("It moves to the top of your list today instead of on ")
+                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(item.dueAt?.let { formatDay(it) }.orEmpty()) }
+                                append(".")
+                                item.repeatWeeks?.let { weeks ->
+                                    append(" It keeps repeating: when you tick it off, it comes back ")
+                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(formatWeeks(weeks)) }
+                                    append(" later.")
+                                }
+                            },
+                        )
+                    }
+                },
+                confirmButton = { TextButton(onClick = { onShowNow(item) }) { Text("Show now") } },
+                dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+            )
+        }
         is HomeDialog.Share -> Unit // drawn by HomeScreen, like Account
         is HomeDialog.Voice -> Unit // likewise
         HomeDialog.Account, HomeDialog.DeleteAccount, HomeDialog.AccountDeleted -> Unit // drawn by HomeScreen, which has the app at hand
@@ -1920,6 +2293,7 @@ private fun HomeDialogs(
 private fun MoveToSectionDialog(
     item: Item,
     sections: List<Section>,
+    sharedIds: Set<Long>,
     onDismiss: () -> Unit,
     onConfirm: (Long) -> Unit,
 ) {
@@ -1953,6 +2327,8 @@ private fun MoveToSectionDialog(
                             emojiSize = 18.sp,
                             letterSize = 16.sp,
                             letterWeight = FontWeight.Bold,
+                            shared = section.id in sharedIds,
+                            markerSize = 15.dp,
                             backdrop = MaterialTheme.colorScheme.surfaceContainerHigh,
                         )
                         Text(

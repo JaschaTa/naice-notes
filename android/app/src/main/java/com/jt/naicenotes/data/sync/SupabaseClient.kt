@@ -253,14 +253,20 @@ class SupabaseClient(
     override suspend fun upsertItems(rows: List<ItemRow>) =
         upsert("items", json.encodeToString(ListSerializer(ItemRow.serializer()), rows), rows.isEmpty())
 
-    override suspend fun tombstone(table: SyncRemote.Table, ids: List<String>) {
+    override suspend fun tombstone(table: SyncRemote.Table, ids: List<String>, blank: Boolean) {
         if (ids.isEmpty()) return
+        val deletedAt = """"deleted_at":${quote(Instant.now().toString())}"""
+        val body = if (blank && table == SyncRemote.Table.ITEMS) {
+            """{$deletedAt,"text":"","link_url":null,"link_title":null,"link_image_url":null}"""
+        } else {
+            "{$deletedAt}"
+        }
         authorized { token ->
             Request.Builder()
                 .url(rest(table.path, listOf("id" to inList(ids))))
                 .rest(token)
                 .header("Prefer", "return=minimal")
-                .patch("""{"deleted_at":${quote(Instant.now().toString())}}""".toRequestBody(JSON))
+                .patch(body.toRequestBody(JSON))
                 .build()
         }
     }

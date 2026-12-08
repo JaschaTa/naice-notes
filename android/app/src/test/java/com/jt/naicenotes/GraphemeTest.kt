@@ -95,4 +95,21 @@ class GraphemeTest {
             assert(out.length <= input.trim().length) { "grew for '$input'" }
         }
     }
+
+    // ---- snippet (PWA schedule.test.ts "snippet") ----
+
+    @Test
+    fun `snippet flattens line breaks and keeps short text whole`() {
+        assertEquals("Milk and eggs", com.jt.naicenotes.ui.util.snippet("  Milk\n\n and  eggs ", 24))
+    }
+
+    @Test
+    fun `snippet cuts long text with an ellipsis`() {
+        assertEquals("renew contents…", com.jt.naicenotes.ui.util.snippet("renew contents insurance policy", 14))
+    }
+
+    @Test
+    fun `snippet never splits an emoji`() {
+        assertEquals("ab👍🏽…", com.jt.naicenotes.ui.util.snippet("ab👍🏽cd", 3))
+    }
 }

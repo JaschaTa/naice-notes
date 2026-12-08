@@ -12,12 +12,19 @@ import androidx.room.PrimaryKey
 @Entity(tableName = "pending_deletes")
 data class PendingDelete(
     @PrimaryKey val uuid: String,
-    /** [KIND_SECTION] or [KIND_ITEM]. */
+    /** [KIND_SECTION], [KIND_ITEM] or [KIND_ITEM_BLANK]. */
     val kind: String,
 ) {
     companion object {
         const val KIND_SECTION = "section"
         const val KIND_ITEM = "item"
+
+        /**
+         * An item tombstone that also empties its text and link, the PWA's `blankTombstone`: for a
+         * copy taken back out of a shared space (undo of a move across spaces), since members can
+         * read tombstones until they're purged.
+         */
+        const val KIND_ITEM_BLANK = "item_blank"
     }
 }
 

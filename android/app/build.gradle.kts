@@ -28,8 +28,8 @@ android {
         applicationId = "com.jt.naicenotes"
         minSdk = 34
         targetSdk = 36
-        versionCode = 12
-        versionName = "1.6.0"
+        versionCode = 13
+        versionName = "1.14.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

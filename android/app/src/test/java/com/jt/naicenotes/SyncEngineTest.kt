@@ -67,10 +67,18 @@ class SyncEngineTest {
             }
         }
 
-        override suspend fun tombstone(table: SyncRemote.Table, ids: List<String>) {
+        override suspend fun tombstone(table: SyncRemote.Table, ids: List<String>, blank: Boolean) {
             check()
             for (id in ids) when (table) {
-                SyncRemote.Table.ITEMS -> items[id]?.let { putItem(it.copy(deletedAt = "now")) }
+                SyncRemote.Table.ITEMS -> items[id]?.let {
+                    putItem(
+                        if (blank) {
+                            it.copy(deletedAt = "now", text = "", linkUrl = null, linkTitle = null, linkImageUrl = null)
+                        } else {
+                            it.copy(deletedAt = "now")
+                        },
+                    )
+                }
                 SyncRemote.Table.SECTIONS -> sections[id]?.let { putSection(it.copy(deletedAt = "now")) }
             }
         }
@@ -261,6 +269,52 @@ class SyncEngineTest {
         assertEquals("now", server.items.getValue("i1").deletedAt)
         assertTrue(store.deletes.isEmpty())
         assertTrue(store.items.isEmpty())
+    }
+
+    /** The undo of a move across spaces: the copy's tombstone keeps nothing of the note. */
+    @Test
+    fun blankTombstonesLeaveNoTextBehind() = runBlocking {
+        val server = FakeServer(mutableListOf(personal))
+        val store = FakeStore()
+        store.addSection("s1")
+        store.addItem("i1", "s1", text = "private thought")
+        store.addItem("i2", "s1", text = "plain delete")
+        SyncEngine(store, server).sync()
+
+        store.items.remove("i1")
+        store.items.remove("i2")
+        store.deletes["i1"] = "item_blank"
+        store.deletes["i2"] = "item"
+        SyncEngine(store, server).sync()
+
+        assertEquals("now" to "", server.items.getValue("i1").let { it.deletedAt to it.text })
+        assertEquals("now" to "plain delete", server.items.getValue("i2").let { it.deletedAt to it.text })
+        assertTrue(store.deletes.isEmpty())
+    }
+
+    /**
+     * Undo of a move across spaces after both halves were pushed: the original (A) was
+     * tombstoned and the copy (B) is live. The device has A dirty again and B queued blank.
+     */
+    @Test
+    fun undoAfterTheMoveWasPushedRevivesTheOriginalAndBlanksTheCopy() = runBlocking {
+        val server = FakeServer(mutableListOf(personal))
+        val store = FakeStore()
+        store.addSection("s1")
+        store.addItem("A", "s1", text = "milk")
+        SyncEngine(store, server).sync()
+        // The move: A tombstoned, B live (pushed from another run on this device).
+        server.putItem(server.items.getValue("A").copy(deletedAt = "now"))
+        server.putItem(server.items.getValue("A").copy(id = "B", deletedAt = null))
+        // The undo on the device: A dirty again, B queued as a blank tombstone.
+        store.edit("A", "milk")
+        store.deletes["B"] = "item_blank"
+        SyncEngine(store, server).sync()
+
+        assertNull(server.items.getValue("A").deletedAt)
+        assertEquals("milk", server.items.getValue("A").text)
+        assertEquals("now" to "", server.items.getValue("B").let { it.deletedAt to it.text })
+        assertEquals(setOf("A"), store.items.keys)
     }
 
     @Test

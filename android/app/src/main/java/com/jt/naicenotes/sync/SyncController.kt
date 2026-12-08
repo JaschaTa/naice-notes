@@ -115,9 +115,12 @@ class SyncController(
             return@withLock
         }
         _status.value = SyncStatus.Syncing(session.email)
+        // When the run started, not when it ended: its pull read the server after this instant,
+        // so "synced after now" (the Later gate in HomeScreen) holds exactly.
+        val startedAt = System.currentTimeMillis()
         try {
             val outcome = engine.sync()
-            lastSyncedAt = System.currentTimeMillis()
+            lastSyncedAt = startedAt
             _status.value = SyncStatus.Idle(session.email, lastSyncedAt, outcome.refused)
             if (outcome.applied > 0 || outcome.linksToFetch) onPulled(outcome.applied, outcome.linksToFetch)
             Log.i(TAG, "Sync ok — ${outcome.applied} applied, ${outcome.refused} refused")
