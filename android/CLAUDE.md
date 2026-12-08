@@ -13,7 +13,14 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 **Two editions, one codebase** (product flavors, dimension `edition`). Everything in `src/main` ships in both, so a feature is written once.
 
 - **`personal`**: `com.jt.naicenotes`, debug-signed, installs over the S24 app. The only one with the vault inbox push ("Send to Claude"). Debug only: `personalRelease` is disabled in `androidComponents`, since it would carry the inbox secret signed with the public key.
-- **`standard`**: the public APK, `com.naicenotes.app` (so it installs next to the personal one), R8-shrunk (~5 MB against ~40 MB), signed with the release key from `keystore.properties` (gitignored; without it the release builds unsigned).
+- **`standard`**: the public APK, `com.naicenotes.app` (so it installs next to the personal one), R8-shrunk (~5 MB against ~40 MB), signed with the release key. `keystore.properties` (gitignored) names only the key file (`~/naice-notes-keys/`) and alias. The password never sits in a file: it's in the macOS Keychain (service `naice-notes-release`) and in the password manager. A release reads it for that one command:
+
+```bash
+NAICE_KEYSTORE_PASSWORD="$(security find-generic-password -a naice-notes -s naice-notes-release -w)" \
+  ./gradlew :app:assembleStandardRelease
+```
+
+Without it the release builds unsigned (`…-unsigned.apk`, not copied out), so nothing else needs the key.
 
 The inbox push is kept out of the public APK by the build, not by a flag. `InboxPushClient`, `JwtSigner` and the real `createInboxPush` live in `src/personal/`; `src/standard/` has a no-op `createInboxPush`; `main` only knows the `inbox/InboxPush` interface. The inbox `BuildConfig` fields exist only in `personal`, and `InboxPushTest` lives in `src/testPersonal/`. Claude UI in shared code is gated by `BuildConfig.CLAUDE` (composer toggle, section dialog switch, the account dialog sentence). Anything new that offers sending to Claude needs the same gate. The Claude-section data model (`remoteKind`, `isClaudeSection`) stays shared because the Room schema is. It's inert in `standard`, where no section can be designated. `EditionSplitTest` (in `src/testStandard/`) fails if the standard `BuildConfig` gains an `INBOX_PUSH_*` field or a push class reaches its classpath. After a bigger change to the split, also unzip the standard APK and search its dex for the inbox host. Compare against `local.properties` without printing the value.
 

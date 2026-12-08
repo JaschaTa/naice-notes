@@ -79,17 +79,24 @@ android {
         }
     }
 
-    // The public release key, from keystore.properties (gitignored, like *.jks). Without that
-    // file the release builds unsigned instead of failing, so a fresh checkout still builds.
+    // The public release key. keystore.properties (gitignored) names the file and alias only;
+    // the password never sits in a file. It comes from the macOS Keychain for the one release
+    // command (android/CLAUDE.md, "Build"):
+    //   NAICE_KEYSTORE_PASSWORD="$(security find-generic-password -a naice-notes -s naice-notes-release -w)" \
+    //     ./gradlew :app:assembleStandardRelease
+    // Without the file or the variable the release builds unsigned (…-unsigned.apk, which the
+    // copy step skips) instead of failing, so every other build works without the key.
     val keystorePropsFile = rootProject.file("keystore.properties")
-    val releaseSigning = if (keystorePropsFile.exists()) {
+    val keystorePassword = System.getenv("NAICE_KEYSTORE_PASSWORD").orEmpty()
+    val releaseSigning = if (keystorePropsFile.exists() && keystorePassword.isNotEmpty()) {
         val keystoreProps = Properties()
         keystorePropsFile.inputStream().use { keystoreProps.load(it) }
         signingConfigs.create("release") {
             storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
-            storePassword = keystoreProps.getProperty("storePassword")
+            storePassword = keystorePassword
             keyAlias = keystoreProps.getProperty("keyAlias")
-            keyPassword = keystoreProps.getProperty("keyPassword")
+            // PKCS12 (keytool's default) has one password for the store and the key.
+            keyPassword = keystorePassword
         }
     } else {
         null
