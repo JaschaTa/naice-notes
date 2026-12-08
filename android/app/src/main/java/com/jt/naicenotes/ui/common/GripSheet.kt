@@ -56,10 +56,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.launch
 import kotlin.math.min
 
-/** Drag on the grip: this far down (of the sheet's height), or a flick, closes or collapses it. */
+/** A drag this far down (of the sheet's height), or a flick, closes or collapses it. */
 private const val CLOSE_FRACTION = 0.25f
 private val EXPAND_DISTANCE = 60.dp
 private const val FLICK_DP_PER_MS = 0.5f
@@ -68,11 +76,24 @@ private const val SETTLE_MS = 200
 /** A normal (not expanded) sheet is at most this much of the screen, as the PWA's `.sheet`. */
 private const val MAX_FRACTION = 0.88f
 
+/** The drag in progress: the height it started from and how far it has gone (+ is down), in px. */
+private class SheetDrag {
+    var active = false
+    var h0 = 0f
+    var dy = 0f
+}
+
 /**
- * A bottom sheet with the PWA's grip (a port of `pwa/src/ui/Sheet.tsx`, same thresholds): drag
- * the grip up to open the sheet to full height, down to close it (from full height, down first
- * goes back to normal). Only the grip strip takes the gesture, so scrolling the body can't be
- * mistaken for a dismiss.
+ * A bottom sheet, a port of the PWA's `pwa/src/ui/Sheet.tsx` with the same thresholds. Dragging
+ * up opens it to full height, down closes it; from full height, down first goes back to normal,
+ * unless the sheet opened at full height ([full]: a page rather than a dialog, which closes in
+ * one go).
+ *
+ * The grip always takes the drag, and so does the body, as long as it isn't a scroll: down only
+ * while the body is scrolled to the top, up only while the sheet isn't at full height yet. That's
+ * nested scrolling — the sheet gets what the content's own scroll leaves over — so "scrolled to
+ * the top" needs no bookkeeping, and a drag cancels the tap it started on, as the web's 8 px rule
+ * does. A body without a scroller of its own still drags, through an empty one around it.
  *
  * Tapping the scrim closes it unless [scrimCloses] is false — for a sheet holding work a stray
  * tap shouldn't throw away. Dragging down and back still close: both are deliberate.
@@ -87,6 +108,7 @@ fun GripSheet(
     onDismiss: () -> Unit,
     scrimCloses: Boolean = true,
     label: String? = null,
+    full: Boolean = false,
     content: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -94,7 +116,7 @@ fun GripSheet(
     // Starts far below the screen; rises once the sheet's height is known.
     val offset = remember { Animatable(100_000f) }
     val scrim = remember { Animatable(0f) }
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(full) }
     /** The sheet's height while a drag (or its settle) sizes it, in px; null when the layout does. */
     var dragHeight by remember { mutableStateOf<Float?>(null) }
     var sheetHeight by remember { mutableFloatStateOf(0f) }
@@ -103,6 +125,9 @@ fun GripSheet(
     var closing by remember { mutableStateOf(false) }
     val latestDismiss by rememberUpdatedState(onDismiss)
     val latestScrimCloses by rememberUpdatedState(scrimCloses)
+    val drag = remember { SheetDrag() }
+    val expandPx = with(density) { EXPAND_DISTANCE.toPx() }
+    val flick = FLICK_DP_PER_MS * density.density
 
     fun close() {
         if (closing) return
@@ -111,6 +136,91 @@ fun GripSheet(
             launch { scrim.animateTo(0f, tween(SETTLE_MS)) }
             offset.animateTo(sheetHeight + 1f, tween(SETTLE_MS))
             latestDismiss()
+        }
+    }
+
+    fun startDrag() {
+        drag.active = true
+        drag.h0 = sheetHeight
+        drag.dy = 0f
+    }
+
+    /** Down moves the sheet; up grows it under the finger, up to full height. */
+    fun dragBy(delta: Float) {
+        drag.dy += delta
+        val dy = drag.dy
+        if (dy > 0f) {
+            dragHeight = null
+            scope.launch { offset.snapTo(dy) }
+        } else {
+            scope.launch { offset.snapTo(0f) }
+            if (!expanded) dragHeight = min(fullHeight, drag.h0 - dy)
+        }
+    }
+
+    /** [speed] in px per ms, + is down. */
+    fun endDrag(speed: Float) {
+        drag.active = false
+        val dy = drag.dy
+        val goesDown = dy > drag.h0 * CLOSE_FRACTION || speed > flick
+        val goesUp = -dy > expandPx || speed < -flick
+        if (dy > 0f && goesDown && (!expanded || full)) {
+            close()
+            return
+        }
+        scope.launch { offset.animateTo(0f, tween(SETTLE_MS)) }
+        if (dy > 0f && goesDown) {
+            expanded = false
+        } else if (dy < 0f && goesUp) {
+            expanded = true
+        }
+        // Settle the height: on to full height, or back to where it started.
+        val from = dragHeight
+        if (from != null) {
+            val to = if (expanded) fullHeight else drag.h0
+            scope.launch {
+                Animatable(from).animateTo(to, tween(SETTLE_MS)) { dragHeight = value }
+                dragHeight = null
+            }
+        }
+    }
+
+    // The body's drags: what the content's own scroll doesn't take.
+    val bodyDrag = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || closing) return Offset.Zero
+                val y = available.y
+                // Already moving the sheet: it keeps the finger, either way.
+                if (drag.active) {
+                    dragBy(y)
+                    return Offset(0f, y)
+                }
+                // Up while the sheet isn't at full height yet: it grows before anything scrolls.
+                if (y < 0f && !expanded) {
+                    startDrag()
+                    dragBy(y)
+                    return Offset(0f, y)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || closing) return Offset.Zero
+                // Down with the content already at its top.
+                if (available.y > 0f && !drag.active) {
+                    startDrag()
+                    dragBy(available.y)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (!drag.active) return Velocity.Zero
+                endDrag(available.y / 1000f)
+                return available
+            }
         }
     }
 
@@ -129,23 +239,20 @@ fun GripSheet(
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(0f) }
         val topGap = WindowInsets.statusBars.getTop(density) + with(density) { 12.dp.toPx() }
-        val expandPx = with(density) { EXPAND_DISTANCE.toPx() }
-        val flick = FLICK_DP_PER_MS * density.density
 
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .onSizeChanged { fullHeight = it.height - topGap }
-                // On the full-screen box, which never moves, so the finger's travel is measured
-                // against the screen rather than against the sheet it is moving. Initial pass:
-                // a drag that starts on the grip is the sheet's, not its content's.
+                // The grip: on the full-screen box, which never moves, so the finger's travel is
+                // measured against the screen rather than against the sheet it is moving.
+                // Initial pass: a drag that starts on the grip is the sheet's, not its content's.
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         if (closing || !grip.contains(down.position)) return@awaitEachGesture
                         down.consume()
-                        val h0 = sheetHeight
-                        var dy = 0f
+                        startDrag()
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         while (true) {
@@ -154,38 +261,9 @@ fun GripSheet(
                             change.consume()
                             if (!change.pressed) break
                             tracker.addPosition(change.uptimeMillis, change.position)
-                            dy = change.position.y - down.position.y
-                            if (dy > 0f) {
-                                dragHeight = null
-                                scope.launch { offset.snapTo(dy) }
-                            } else {
-                                scope.launch { offset.snapTo(0f) }
-                                // Upwards the sheet grows under the finger, up to full height.
-                                if (!expanded) dragHeight = min(fullHeight, h0 - dy)
-                            }
+                            dragBy(change.position.y - down.position.y - drag.dy)
                         }
-                        val speed = tracker.calculateVelocity().y / 1000f // px per ms, + is down
-                        val goesDown = dy > h0 * CLOSE_FRACTION || speed > flick
-                        val goesUp = -dy > expandPx || speed < -flick
-                        if (dy > 0f && goesDown && !expanded) {
-                            close()
-                            return@awaitEachGesture
-                        }
-                        scope.launch { offset.animateTo(0f, tween(SETTLE_MS)) }
-                        if (dy > 0f && goesDown) {
-                            expanded = false
-                        } else if (dy < 0f && goesUp) {
-                            expanded = true
-                        }
-                        // Settle the height: on to full height, or back to where it started.
-                        val from = dragHeight
-                        if (from != null) {
-                            val to = if (expanded) fullHeight else h0
-                            scope.launch {
-                                Animatable(from).animateTo(to, tween(SETTLE_MS)) { dragHeight = value }
-                                dragHeight = null
-                            }
-                        }
+                        endDrag(tracker.calculateVelocity().y / 1000f)
                     }
                 },
         ) {
@@ -200,14 +278,14 @@ fun GripSheet(
                         indication = null,
                     ) { if (latestScrimCloses) close() },
             )
-            val drag = dragHeight
+            val height = dragHeight
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .then(
                         when {
-                            drag != null -> Modifier.height(with(density) { drag.toDp() })
+                            height != null -> Modifier.height(with(density) { height.toDp() })
                             expanded -> Modifier.height(with(density) { fullHeight.toDp() })
                             else -> Modifier.heightIn(max = maxNormal)
                         },
@@ -218,6 +296,7 @@ fun GripSheet(
                     .background(MaterialTheme.colorScheme.surface)
                     // Swallows taps, so only the scrim around the sheet reaches the scrim.
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .nestedScroll(bodyDrag)
                     .semantics { if (label != null) paneTitle = label },
             ) {
                 Box(
@@ -237,6 +316,8 @@ fun GripSheet(
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
+                        // An empty scroller, so a body without one of its own drags the sheet too.
+                        .scrollable(rememberScrollableState { 0f }, Orientation.Vertical)
                         .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                         .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
                 ) {

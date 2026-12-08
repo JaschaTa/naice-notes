@@ -6,20 +6,6 @@ tried. Paths are under `android/app/src/main/java/com/jt/naicenotes/`. Delete an
 Everything up to the PWA of 2026-11-27 (coral look, rail, one counter, menus, voice notes) shipped
 in Android 1.6.0 on 2026-11-28.
 
-## Account: appearance, sign out, one-swipe close (PWA 1.8.0, 2026-11-29)
-
-- **Appearance** in Account, above About: Automatic · Light · Dark, saved per device (default
-  Automatic = follow the system). Android: override `AppCompatDelegate`/the Compose theme's dark
-  flag from a DataStore pref. PWA: `pwa/src/ui/theme.ts`, chips in `pwa/src/ui/AccountSheet.tsx`.
-- **Sign out** is a plain row like the others (normal colour, not red), set apart below About;
-  Delete account… stays red, apart at the very end.
-- **Account closes with one swipe down**: a sheet that opens at full height closes on the first
-  drag down instead of collapsing first (`pwa/src/ui/Sheet.tsx`).
-- **Drag a sheet from anywhere, not just the grip** (PWA 1.9.1): down while the body is scrolled to
-  the top, up while the sheet isn't at full height; otherwise the body scrolls. Sideways moves and
-  touches that start in a field are left alone; a drag past 8 px doesn't also click. `GripSheet`
-  takes the drag on its grip only, so it needs the same with nested scroll.
-
 ## Later and tick-to-repeat (PWA, 2026-12-03, not released yet)
 
 Design and reasoning: `design-mockups/due-05-rethink.html`. **Changes shared logic**, so port it

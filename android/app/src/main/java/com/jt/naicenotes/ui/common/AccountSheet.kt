@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -59,15 +60,18 @@ import com.jt.naicenotes.data.sync.initialOf
 import com.jt.naicenotes.data.sync.inviteError
 import com.jt.naicenotes.sync.SyncController
 import com.jt.naicenotes.sync.SyncStatus
+import com.jt.naicenotes.ui.theme.Appearance
+import com.jt.naicenotes.ui.theme.AppearancePref
 import com.jt.naicenotes.ui.theme.ArmedGreen
 import com.jt.naicenotes.ui.theme.Brand
 import com.jt.naicenotes.ui.theme.DueAmber
 import kotlinx.coroutines.launch
 
 /**
- * Account, signed in: you and your sync state, your invite link, About, Sign out and, apart at
- * the very end, Delete account. A port of the PWA's `AccountSheet` (same wording). Appearance
- * comes with the next port; "Add to home screen" is web-only. Signed out, the app shows
+ * Account, signed in: you and your sync state, your invite link, Appearance, About, Sign out
+ * and, apart at the very end, Delete account. A port of the PWA's `AccountSheet` (same wording);
+ * "Add to home screen" is web-only. A page rather than a dialog: it opens at full height and one
+ * swipe down closes it. Signed out, the app shows
  * [AccountDialog] instead, to sign in.
  */
 @Composable
@@ -82,7 +86,7 @@ fun AccountSheet(
     val status by sync.status.collectAsStateWithLifecycle()
     var busy by remember { mutableStateOf(false) }
 
-    GripSheet(onDismiss = onDismiss, label = "Account") { close ->
+    GripSheet(onDismiss = onDismiss, label = "Account", full = true) { close ->
         Column(
             modifier = Modifier
                 .weight(1f, fill = false)
@@ -116,6 +120,9 @@ fun AccountSheet(
                     }
                 },
             )
+
+            Label("Appearance")
+            AppearanceChips()
 
             Label("About")
             MenuRow("Privacy", external = true) { openUrl(context, "https://$WEB_HOST/privacy/en/") }
@@ -184,7 +191,7 @@ fun DeleteAccountSheet(
         else -> "$n people"
     }
 
-    GripSheet(onDismiss = onDismiss, scrimCloses = false, label = "Delete account") { close ->
+    GripSheet(onDismiss = onDismiss, scrimCloses = false, label = "Delete account", full = true) { close ->
         Column(
             modifier = Modifier
                 .weight(1f, fill = false)
@@ -343,6 +350,22 @@ private fun InviteCard(busy: Boolean, onShare: () -> Unit) {
         )
         Button(enabled = !busy, onClick = onShare, modifier = Modifier.fillMaxWidth()) {
             Text(if (busy) "Getting your link…" else "Share invite link")
+        }
+    }
+}
+
+/** Automatic · Light · Dark, saved on this phone; the app repaints straight away. */
+@Composable
+private fun AppearanceChips() {
+    val context = LocalContext.current
+    val current by remember(context) { AppearancePref.observe(context) }.collectAsStateWithLifecycle()
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Appearance.entries.forEach { a ->
+            FilterChip(
+                selected = a == current,
+                onClick = { AppearancePref.set(context, a) },
+                label = { Text(a.label) },
+            )
         }
     }
 }

@@ -208,7 +208,8 @@ A port of the PWA's `AccountSheet` (same wording). The foot of the rail is **You
 - **Delete account** lists private sections, owned shared sections ("deleted for them too", with the number of people when the server can be asked) and sections shared with you; typing DELETE in any case arms it. `SyncController.deleteAccount` calls the Edge Function `delete-account` with `{"confirm":"DELETE"}` **first**, and only then forgets the session and clears every table, all under the sync run lock so no run can push or pull in between. A failed server call touches nothing here. The Claude section goes too, in the personal build.
 - **Send feedback** is a `mailto:` to `BuildConfig.CONTACT_EMAIL`, from `LEGAL_EMAIL` in `local.properties` (the PWA's variable of the same name); blank hides the row.
 - **The welcome card** shows above the composer for an account made in the last day (`isNewAccount`, from GoTrue's `created_at`, now kept with the session) until dismissed, once per account and phone (`UiPrefs.welcomed.<user>`). Sessions saved before the date was kept never count as new.
-- Appearance comes with the next port; "Add to home screen" is web-only.
+- **Appearance** (Automatic · Light · Dark, per phone) lives in `ui/theme/Appearance.kt`, read by `NaiceNotesTheme`. It's plain SharedPreferences, not DataStore: the theme is needed for the first frame, and an async read made a phone set to Dark flash light on launch. The theme also re-runs `enableEdgeToEdge` with the chosen mode, so the status bar icons follow the app rather than the phone. The widget still follows the phone (RemoteViews use the system night mode).
+- "Add to home screen" is web-only.
 
 ## Scheduled and repeating notes
 
@@ -267,7 +268,7 @@ Same feature and contract as the PWA (`../supabase/README.md`, "Voice notes"). W
 
 - The mic is one node for the whole hold (`MicButton`, `pointerInput` placed before the scale so travel is measured unscaled). Swapping it mid-gesture would lose the release, as on the web.
 - Leaving the app (`ON_STOP`) sends what was recorded if it's past the half-second tap threshold; leaving the screen throws it away.
-- The review is a `ui/common/GripSheet`, a port of the PWA's `Sheet` (grip up: full height; down: back to normal, then close; scrim taps can be switched off, the drag and back can't). Material's `ModalBottomSheet` was tried first: guarding it against scrim taps with `confirmValueChange` also made a drag down snap back, and it has no state taller than its content.
+- The review is a `ui/common/GripSheet`, a port of the PWA's `Sheet` (up: full height; down: back to normal, then close, or straight closed for a `full` sheet such as Account; scrim taps can be switched off, the drag and back can't). The body drags too, through nested scrolling: the sheet gets whatever the content's own scroll leaves over, so down works only at the top and up only below full height, and a drag cancels the tap under it. An empty `scrollable` around the body covers content with no scroller of its own. Material's `ModalBottomSheet` was tried first: guarding it against scrim taps with `confirmValueChange` also made a drag down snap back, and it has no state taller than its content.
 - The widget's quick-add has the mic too. Applied from there, a toast replaces the undo snackbar, since the sheet is gone.
 
 ## Adding from outside the app
