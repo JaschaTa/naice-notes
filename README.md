@@ -38,15 +38,15 @@ Requires Android Studio (Hedgehog or later) and JDK 17+.
 cd android
 cp local.properties.example local.properties
 # edit local.properties — fill in sdk.dir, and (optionally) the Supabase vars for sync and recipe scan
-./gradlew :app:assembleDebug
+./gradlew :app:assembleStandardDebug
 ```
 
-The debug APK lands at `android/app/build/outputs/apk/debug/app-debug.apk`.
+The debug APK lands at `android/app/build/outputs/apk/standard/debug/app-standard-debug.apk`. `standard` is the public edition; `personal` is the author's own build with one extra private integration (see `android/CLAUDE.md`).
 
 To install over wireless ADB:
 
 ```bash
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r android/app/build/outputs/apk/standard/debug/app-standard-debug.apk
 ```
 
 ## Stack

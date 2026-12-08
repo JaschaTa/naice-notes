@@ -25,7 +25,7 @@ Before writing code, split the work into steps and write the list down. A step i
 
 Tell the security reviewer what the step changed (one sentence plus the files). Hand the UI reviewer:
 - the screens and states that changed, and which client(s);
-- the URL of the dev server you already have running, and the path of the APK you already built. Build and start them yourself first if needed (`cd pwa && npm run dev -- --port 5173 --strictPort`; `cd android && ./gradlew :app:assembleDebug`), so the reviewer never builds;
+- the URL of the dev server you already have running, and the path of the APK you already built. Build and start them yourself first if needed (`cd pwa && npm run dev -- --port 5173 --strictPort`; `cd android && ./gradlew :app:assemblePersonalDebug`), so the reviewer never builds;
 - the screenshot directory `.review/<feature>/` (gitignored; the chrome-devtools MCP can only write inside the repo).
 
 `/code-review` has no verdict of its own: a finding you confirm as a real bug in the normal flow makes the step NOT RELEASABLE; findings you judge to be edge cases go to the hardening list.
@@ -52,7 +52,7 @@ After the last step:
 1. **Reviewers**: run the opted-in UI reviewer and `/code-review` now, or ask the one-line question from "When reviewers run". Note any that were skipped.
 2. **All tests green**, every suite, not just the touched client's:
    - `cd pwa && npm test && npx tsc -b` (tsc fails on things vitest lets through)
-   - `cd android && ./gradlew :app:testDebugUnitTest` (with `JAVA_HOME` from `android/CLAUDE.md`)
+   - `cd android && ./gradlew :app:testPersonalDebugUnitTest :app:testStandardDebugUnitTest` (with `JAVA_HOME` from `android/CLAUDE.md`)
    - `cd supabase/test && npm test`
 3. **Screenshots** of the feature or bug fix, from the UI reviewer's last round, or taken yourself when it was skipped (paths listed). For a change with nothing to see, the test output that proves it.
 4. **Stop for the user's sign-off.** Report the steps, the hardening lines added and the gate results, then wait. **Never commit, push or deploy on your own**: a push to `main` deploys the PWA to the live site within a minute.

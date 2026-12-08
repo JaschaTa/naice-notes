@@ -118,6 +118,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.jt.naicenotes.BuildConfig
 import com.jt.naicenotes.R
 import com.jt.naicenotes.data.entity.Item
 import com.jt.naicenotes.data.entity.Section
@@ -402,7 +403,8 @@ fun HomeScreen(
                     Composer(
                         section = selectedSection,
                         now = now,
-                        showClaude = true,
+                        // Off in the public `standard` build, which has no inbox push.
+                        showClaude = BuildConfig.CLAUDE,
                         onScan = { onScan(selectedSection.id) },
                         // Voice notes go through the sync session, so the mic needs one.
                         onVoice = if (signedIn) {
@@ -1717,7 +1719,7 @@ private fun HomeDialogs(
                 initialName = it.name,
                 initialEmoji = it.emoji,
                 isClaudeSection = it.isClaudeSection,
-                showClaudeToggle = true,
+                showClaudeToggle = BuildConfig.CLAUDE,
                 onDismiss = onDismiss,
                 onConfirm = onEditSection,
             )

@@ -15,6 +15,15 @@ android {
         }
     }
 
+    // Config from local.properties (gitignored). The repo is public, so no URL or secret may
+    // be committed — a missing key yields "" and the feature reports itself as unconfigured
+    // rather than failing at the call site.
+    val localProps = Properties()
+    val localPropsFile = rootProject.file("local.properties")
+    if (localPropsFile.exists()) {
+        localPropsFile.inputStream().use { localProps.load(it) }
+    }
+
     defaultConfig {
         applicationId = "com.jt.naicenotes"
         minSdk = 34
@@ -24,26 +33,6 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Read webhook config from local.properties (gitignored). The repo is public, so
-        // no URL or secret may be committed — a missing key yields "" and the feature
-        // reports itself as unconfigured rather than failing at the call site.
-        val localProps = Properties()
-        val localPropsFile = rootProject.file("local.properties")
-        if (localPropsFile.exists()) {
-            localPropsFile.inputStream().use { localProps.load(it) }
-        }
-        // Vault task-inbox push. Its secret is used for this webhook only: reusing a
-        // token across webhooks is prohibited by the company webhook-security rules.
-        buildConfigField(
-            "String",
-            "INBOX_PUSH_URL",
-            "\"${localProps.getProperty("INBOX_PUSH_URL", "")}\"",
-        )
-        buildConfigField(
-            "String",
-            "INBOX_PUSH_JWT_SECRET",
-            "\"${localProps.getProperty("INBOX_PUSH_JWT_SECRET", "")}\"",
-        )
         // Supabase sync, which recipe scan also goes through. Not secrets (row-level security is the boundary), but the public
         // repo shouldn't name the project. Blank → sync reports itself unconfigured.
         buildConfigField(
@@ -58,13 +47,66 @@ android {
         )
     }
 
+    // Two editions from one codebase. Everything in src/main ships in both; only the vault
+    // inbox push ("Send to Claude") differs, and it lives in src/personal so its code, URL and
+    // secret are never compiled into the public APK — the build enforces that, not a flag.
+    flavorDimensions += "edition"
+    productFlavors {
+        // The S24 build: same id and debug signature as before, so it installs over the
+        // existing app and keeps its database.
+        create("personal") {
+            dimension = "edition"
+            buildConfigField("boolean", "CLAUDE", "true")
+            // Vault task-inbox push. Its secret is used for this webhook only: reusing a
+            // token across webhooks is prohibited by the company webhook-security rules.
+            buildConfigField(
+                "String",
+                "INBOX_PUSH_URL",
+                "\"${localProps.getProperty("INBOX_PUSH_URL", "")}\"",
+            )
+            buildConfigField(
+                "String",
+                "INBOX_PUSH_JWT_SECRET",
+                "\"${localProps.getProperty("INBOX_PUSH_JWT_SECRET", "")}\"",
+            )
+        }
+        // The public download. Its own id, so it installs next to the personal app, and it
+        // never gets the inbox fields at all.
+        create("standard") {
+            dimension = "edition"
+            applicationId = "com.naicenotes.app"
+            buildConfigField("boolean", "CLAUDE", "false")
+        }
+    }
+
+    // The public release key, from keystore.properties (gitignored, like *.jks). Without that
+    // file the release builds unsigned instead of failing, so a fresh checkout still builds.
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    val releaseSigning = if (keystorePropsFile.exists()) {
+        val keystoreProps = Properties()
+        keystorePropsFile.inputStream().use { keystoreProps.load(it) }
+        signingConfigs.create("release") {
+            storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+            storePassword = keystoreProps.getProperty("storePassword")
+            keyAlias = keystoreProps.getProperty("keyAlias")
+            keyPassword = keystoreProps.getProperty("keyPassword")
+        }
+    } else {
+        null
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: the debug APK is ~40 MB because nothing is shrunk (see android/CLAUDE.md on
+            // material-icons-extended). Room, OkHttp and kotlinx.serialization bring their own
+            // keep rules; anything else R8 breaks goes in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = releaseSigning
         }
     }
     compileOptions {
@@ -77,25 +119,37 @@ android {
     }
 }
 
+// No personal release: it would carry the inbox secret *and* the public release key, and
+// look like an official build. The personal edition is only ever a debug build.
+androidComponents {
+    beforeVariants(selector().withFlavor("edition" to "personal").withBuildType("release")) {
+        it.enable = false
+    }
+}
+
 // Room schema JSONs (from v8 on) — committed, so migrations can be tested against them.
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
-// Copy the freshly built debug APK to the project root as Naice-Notes.apk so it's
-// easy to find / drag into Slack / AirDrop. Attached to packageDebug because
-// that's the task that actually produces the APK (assembleDebug is a lifecycle
-// alias and gets marked UP-TO-DATE in incremental builds).
+// Copy freshly built APKs to the Gradle root so they're easy to find / AirDrop: the personal
+// debug build as Naice-Notes.apk, the public release as Naice-Notes-<version>.apk (what goes
+// on GitHub Releases). Attached to the package tasks because those actually produce the APK
+// (assemble* are lifecycle aliases and get marked UP-TO-DATE in incremental builds).
 afterEvaluate {
-    val copyApk: org.gradle.api.Task.() -> Unit = {
+    fun copyApk(from: String, to: String): org.gradle.api.Task.() -> Unit = {
         doLast {
-            val src = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk").get().asFile
-            val dst = rootProject.file("Naice-Notes.apk")
-            if (src.exists()) src.copyTo(dst, overwrite = true)
+            val src = layout.buildDirectory.file(from).get().asFile
+            if (src.exists()) src.copyTo(rootProject.file(to), overwrite = true)
         }
     }
-    tasks.findByName("packageDebug")?.apply(copyApk)
-    tasks.findByName("installDebug")?.apply(copyApk)
+    val personal = copyApk("outputs/apk/personal/debug/app-personal-debug.apk", "Naice-Notes.apk")
+    tasks.findByName("packagePersonalDebug")?.apply(personal)
+    tasks.findByName("installPersonalDebug")?.apply(personal)
+    val version = android.defaultConfig.versionName
+    tasks.findByName("packageStandardRelease")?.apply(
+        copyApk("outputs/apk/standard/release/app-standard-release.apk", "Naice-Notes-$version.apk"),
+    )
 }
 
 dependencies {

@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jt.naicenotes.BuildConfig
 import com.jt.naicenotes.data.sync.signInError
 import com.jt.naicenotes.sync.SyncController
 import com.jt.naicenotes.sync.SyncStatus
@@ -64,7 +65,8 @@ fun AccountDialog(sync: SyncController, onDismiss: () -> Unit) {
                     SyncStatus.SignedOut -> {
                         Text(
                             "Your notes are kept on naice-notes.com as well, so they show up in the " +
-                                "web app and in sections you share. The Claude section stays on this phone.",
+                                "web app and in sections you share." +
+                                if (BuildConfig.CLAUDE) " The Claude section stays on this phone." else "",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         OutlinedTextField(

@@ -6,11 +6,20 @@ This folder is the Gradle root. **Paths and commands below are relative to `andr
 
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-./gradlew :app:assembleDebug
-# → app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assemblePersonalDebug      # the S24 build → Naice-Notes.apk
+./gradlew :app:assembleStandardRelease    # the public download → Naice-Notes-<version>.apk
 ```
 
-`local.properties` holds the SDK path, the Supabase sync config (`SUPABASE_URL`, `SUPABASE_ANON_KEY`) and the vault task inbox webhook (`INBOX_PUSH_URL`, `INBOX_PUSH_JWT_SECRET`). It's gitignored, and this repo is public, so **no URL or secret may ever be committed**. A missing key becomes `""` and the matching feature reports itself unconfigured rather than failing at the call site: without it the app still builds, only sync, recipe scan (which goes through sync, see "Recipe scan" below) and the inbox push degrade. The inbox secret is for that webhook only — reusing one token across webhooks is prohibited by the company webhook-security rules.
+**Two editions, one codebase** (product flavors, dimension `edition`). Everything in `src/main` ships in both, so a feature is written once.
+
+- **`personal`**: `com.jt.naicenotes`, debug-signed, installs over the S24 app. The only one with the vault inbox push ("Send to Claude"). Debug only: `personalRelease` is disabled in `androidComponents`, since it would carry the inbox secret signed with the public key.
+- **`standard`**: the public APK, `com.naicenotes.app` (so it installs next to the personal one), R8-shrunk (~5 MB against ~40 MB), signed with the release key from `keystore.properties` (gitignored; without it the release builds unsigned).
+
+The inbox push is kept out of the public APK by the build, not by a flag. `InboxPushClient`, `JwtSigner` and the real `createInboxPush` live in `src/personal/`; `src/standard/` has a no-op `createInboxPush`; `main` only knows the `inbox/InboxPush` interface. The inbox `BuildConfig` fields exist only in `personal`, and `InboxPushTest` lives in `src/testPersonal/`. Claude UI in shared code is gated by `BuildConfig.CLAUDE` (composer toggle, section dialog switch, the account dialog sentence). Anything new that offers sending to Claude needs the same gate. The Claude-section data model (`remoteKind`, `isClaudeSection`) stays shared because the Room schema is. It's inert in `standard`, where no section can be designated. `EditionSplitTest` (in `src/testStandard/`) fails if the standard `BuildConfig` gains an `INBOX_PUSH_*` field or a push class reaches its classpath. After a bigger change to the split, also unzip the standard APK and search its dex for the inbox host. Compare against `local.properties` without printing the value.
+
+**The release key can't be replaced.** Android refuses an update signed with a different key, so losing it means nobody can update the public app. It lives in the password manager plus one offline backup.
+
+`local.properties` holds the SDK path, the Supabase sync config (`SUPABASE_URL`, `SUPABASE_ANON_KEY`) and, for `personal` only, the vault task inbox webhook (`INBOX_PUSH_URL`, `INBOX_PUSH_JWT_SECRET`). It's gitignored, and this repo is public, so **no URL or secret may ever be committed**. A missing key becomes `""` and the matching feature reports itself unconfigured rather than failing at the call site: without it the app still builds, only sync, recipe scan (which goes through sync, see "Recipe scan" below) and the inbox push degrade. The inbox secret is for that webhook only — reusing one token across webhooks is prohibited by the company webhook-security rules.
 
 ## Testing on the emulator
 
@@ -18,7 +27,7 @@ AVD `Pixel_9` — API 36, arm64-v8a, an exact match for `targetSdk 36`. Fastest 
 
 ```bash
 ~/Library/Android/sdk/emulator/emulator -avd Pixel_9
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r Naice-Notes.apk
 ```
 
 Two traps that silently invalidate UI tests — both cost real time before being identified:
@@ -152,7 +161,7 @@ The DB holds the only copy of real notes and there is no export yet, so `AppData
 ## Tests
 
 ```bash
-./gradlew :app:testDebugUnitTest      # JVM only, no device needed
+./gradlew :app:testPersonalDebugUnitTest :app:testStandardDebugUnitTest   # JVM only, no device needed
 ```
 
 All plain JVM — deliberately no Compose UI tests, because every run would need an emulator and the emulator can't reproduce the One UI launcher or IME behaviour where the real layout risk lives.
@@ -204,6 +213,8 @@ Ordering needed no SQL change: `observeBySection`/`listBySection` stay byte-iden
 
 ## Vault task inbox push
 
+**`personal` edition only** (see "Build"): the public APK has none of this code.
+
 Sending is decided **per note**, by a "Claude" checkbox in the composer's tool rail that's available in every section. Checked, the note is written to the **Claude section** instead of the one you're standing in, and a snackbar confirms it; the checkbox is sticky until unchecked, so a run of captures doesn't mean re-arming it each time. Notes POST to an n8n webhook that opens a GitLab issue in the vault's task inbox, which `/process-tasks` later turns into a real task. Capture only — nothing is ever read back.
 
 Don't bring back a per-section "send everything typed here" mode: it hid a one-way send behind a mode you had to remember you were in.
@@ -212,11 +223,11 @@ Don't bring back a per-section "send everything typed here" mode: it hid a one-w
 
 It's a receipt log, not a list: rows have no ⋮ menu and can't be ticked, edited, swiped or reordered, and the send arrow is their one control — tapping it shows the delivery time (or "not sent yet") in a `PlainTooltip`, not a dialog, since a timestamp isn't worth a modal to dismiss. In the rail it's pinned **last behind a divider**, held out of the reorderable list entirely so its stored `position` never decides where it sits.
 
-**With no Claude section configured the checkbox still sends.** `NaiceNotesApp.pushTextDirectly` pushes text alone via a transient never-inserted `Item` carrying `DIRECT_PUSH_SENTINEL_ID` (0, which Room ids never take), and the snackbar says to add a Claude section to track sent notes. Nothing is stored, so there's no row for the launch-time retry to find: a failure on this path is lost rather than retried. That's deliberate — the alternative was a nullable `sectionId` and orphan rows for a fallback state.
+**With no Claude section configured the checkbox still sends.** `NaiceNotesApp.pushTextDirectly` (→ `InboxPush.pushText`) pushes text alone via a transient never-inserted `Item` carrying `DIRECT_PUSH_SENTINEL_ID` (0, which Room ids never take), and the snackbar says to add a Claude section to track sent notes. Nothing is stored, so there's no row for the launch-time retry to find: a failure on this path is lost rather than retried. That's deliberate — the alternative was a nullable `sectionId` and orphan rows for a fallback state.
 
 Moving an existing note into the Claude section does **not** push it. `moveItemToSection` deliberately doesn't fire `onInboxItem`: `pushedAt` records whether a note ever reached the vault, and re-pushing on every move would duplicate tasks. So the only way to send something is to create it there.
 
-The mechanism deliberately copies link previews: `onInboxItem` is a repository callback in the same shape as `onLinkDetected`, so composer, share target and widget quick-add all push without any of them knowing. `InboxPushClient` is a plain OkHttp client with a blank-means-unconfigured URL, and `retryPendingInboxPushes()` sits next to `retryMissingLinkPreviews()` in `onCreate`.
+The mechanism deliberately copies link previews: `onInboxItem` is a repository callback in the same shape as `onLinkDetected`, so composer, share target and widget quick-add all push without any of them knowing. `InboxPushClient` is a plain OkHttp client with a blank-means-unconfigured URL, and `inboxPush.retryPending()` sits next to `retryMissingLinkPreviews()` in `onCreate`.
 
 Two things that differ from link previews, both on purpose:
 

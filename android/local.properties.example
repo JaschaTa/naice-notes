@@ -4,6 +4,10 @@
 # Required: path to your Android SDK
 sdk.dir=/Users/you/Library/Android/sdk
 
+# The inbox push keys (INBOX_PUSH_URL, INBOX_PUSH_JWT_SECRET) are only read by the
+# `personal` edition and are deliberately not listed here; the public `standard` edition
+# never compiles them in.
+
 # Optional: Supabase sync (the same project the PWA uses). Not secrets — row-level
 # security is the boundary — but kept out of the public repo. If omitted, the app
 # stays local-only, "Sync & account" says sync isn't configured, and recipe scan

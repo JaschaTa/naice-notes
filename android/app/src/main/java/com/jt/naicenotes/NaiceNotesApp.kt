@@ -3,15 +3,10 @@ package com.jt.naicenotes
 import android.app.Application
 import android.util.Log
 import com.jt.naicenotes.data.db.AppDatabase
-import com.jt.naicenotes.data.entity.Item
-import com.jt.naicenotes.data.remote.InboxPayload
-import com.jt.naicenotes.data.remote.InboxPushClient
-import com.jt.naicenotes.data.remote.LinkDetector
 import com.jt.naicenotes.data.remote.LinkPreviewClient
 import com.jt.naicenotes.data.remote.PermanentFetchException
-import com.jt.naicenotes.data.remote.inboxDedupeKey
-import com.jt.naicenotes.data.remote.inboxTitle
 import com.jt.naicenotes.data.repo.NotesRepository
+import com.jt.naicenotes.inbox.createInboxPush
 import com.jt.naicenotes.sync.SyncController
 import com.jt.naicenotes.widget.ClassicWidgetRenderer
 import kotlinx.coroutines.CoroutineScope
@@ -31,10 +26,8 @@ class NaiceNotesApp : Application() {
 
     private val linkPreviews = LinkPreviewClient()
 
-    private val inboxPush = InboxPushClient(
-        url = BuildConfig.INBOX_PUSH_URL,
-        jwtSecret = BuildConfig.INBOX_PUSH_JWT_SECRET,
-    )
+    // "Send to Claude". A no-op in the public `standard` build, which has none of its code.
+    private val inboxPush = createInboxPush(repository = { repository }, scope = appScope)
 
     override fun onCreate() {
         super.onCreate()
@@ -59,12 +52,12 @@ class NaiceNotesApp : Application() {
                 sync.requestSoon()
             },
             onLinkDetected = ::fetchLinkPreview,
-            onInboxItem = ::pushToInbox,
+            onInboxItem = inboxPush::push,
         )
         appScope.launch {
             seedIfEmpty()
             retryMissingLinkPreviews()
-            retryPendingInboxPushes()
+            inboxPush.retryPending()
         }
         if (sync.isConfigured) SyncController.schedulePeriodic(this)
     }
@@ -97,70 +90,8 @@ class NaiceNotesApp : Application() {
         }
     }
 
-    /**
-     * Send a note to the vault task inbox. Best-effort like [fetchLinkPreview], but with no
-     * permanent-failure path: if this never lands the note keeps its NULL `pushedAt` and gets
-     * picked up again by [retryPendingInboxPushes] on the next launch. Dropping a captured
-     * task would be worse than retrying a hopeless one.
-     */
-    private fun pushToInbox(item: Item, sectionName: String) {
-        if (!inboxPush.isConfigured) return
-        appScope.launch {
-            val payload = InboxPayload(
-                title = inboxTitle(item),
-                text = item.text,
-                section = sectionName,
-                createdAt = item.createdAt,
-                linkUrl = item.linkUrl,
-                clientId = "naice-notes/${BuildConfig.VERSION_NAME}",
-                // Derived from immutable fields only, so a retry can't create a second issue.
-                dedupeKey = inboxDedupeKey(item.id, item.createdAt),
-            )
-            inboxPush.push(payload)
-                .onSuccess { iid ->
-                    if (item.id != DIRECT_PUSH_SENTINEL_ID) repository.markPushed(item.id)
-                    Log.i(TAG, "Pushed item ${item.id} to inbox${iid?.let { " as #$it" }.orEmpty()}")
-                }
-                .onFailure { error ->
-                    // Exception inline rather than as a throwable arg, per fetchLinkPreview.
-                    Log.w(
-                        TAG,
-                        "Inbox push failed for item ${item.id} — " +
-                            "${error::class.java.simpleName}: ${error.message}",
-                    )
-                }
-        }
-    }
-
-    /**
-     * Send a note with no Claude section to file it under. The note is pushed but never
-     * stored, so unlike [pushToInbox] from a section there's no row for
-     * [retryPendingInboxPushes] to pick up — a failure here is lost rather than retried.
-     * That's the accepted cost of sending without somewhere to keep the receipt.
-     */
-    fun pushTextDirectly(text: String) {
-        pushToInbox(
-            item = Item(
-                id = DIRECT_PUSH_SENTINEL_ID,
-                sectionId = DIRECT_PUSH_SENTINEL_ID,
-                text = text,
-                position = 0,
-                linkUrl = LinkDetector.findUrl(text),
-            ),
-            sectionName = DIRECT_PUSH_SECTION_NAME,
-        )
-    }
-
-    /** Covers notes captured while offline, or a webhook that was briefly unreachable. */
-    private suspend fun retryPendingInboxPushes() {
-        if (!inboxPush.isConfigured) return
-        val pending = repository.pendingInboxItems()
-        if (pending.isEmpty()) return
-        Log.i(TAG, "Inbox push retry queue: ${pending.size}")
-        pending
-            .take(MAX_RETRIES_PER_LAUNCH)
-            .forEach { pushToInbox(it.item, it.sectionName) }
-    }
+    /** Send to Claude with no Claude section to keep the receipt in: pushed, never stored. */
+    fun pushTextDirectly(text: String) = inboxPush.pushText(text)
 
     /** Covers links shared while offline, or sites that were briefly failing. */
     private suspend fun retryMissingLinkPreviews() {
@@ -185,9 +116,5 @@ class NaiceNotesApp : Application() {
 
         /** Keep a cold start cheap even if a lot of links failed while offline. */
         private const val MAX_RETRIES_PER_LAUNCH = 10
-
-        /** Marks a payload built from text alone. Room ids start at 1, so it can't collide. */
-        private const val DIRECT_PUSH_SENTINEL_ID = 0L
-        private const val DIRECT_PUSH_SECTION_NAME = "(no Claude section)"
     }
 }
