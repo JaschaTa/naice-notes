@@ -98,3 +98,17 @@ with its tests (`pwa/src/data/schedule.test.ts`, the "schedule actions" block in
 - **Repeat tooltip on a note that's on the list**: "Due since Nov 16." / "Due today." (was "On your
   list since…"), and "Once you tick it off, it's due again in **4 weeks**." without the date (was
   "…comes back in 4 weeks, on Fri, Jan 1"). `describe` in `pwa/src/ui/ItemList.tsx`.
+
+## Gmail-style swipe to delete (PWA 1.14.0, 2026-12-08)
+
+- **Harder to trigger by accident**: a swipe is claimed only if the first move is within ~27° of
+  horizontal (`|dx| > 2·|dy|`, was `|dx| > |dy|`), and the row follows the finger from where the
+  swipe was recognised, so it doesn't jump. Delete point unchanged at 45 % of the row width.
+- **What the row uncovers**: a trash icon at the edge it moves away from, on a neutral ground
+  (`surface-highest`), fading and growing in with the travel; the moving row's corners round up to
+  16 px. Past the delete point the ground turns `error` red, the icon pops (1 → 1.35 → 1.15) and the
+  phone ticks; back under it, it disarms. Released armed: the row slides off (160 ms), the gap
+  closes (200 ms), then delete + the Undo snackbar. Released short: springs back (220 ms).
+  Reduced motion deletes straight away. PWA: `pwa/src/ui/useRowGestures.ts`, `SwipeBackground` in
+  `pwa/src/ui/ItemList.tsx`, `.swipe-bg` / `.row-wrap` in `pwa/src/index.css`. Android's
+  `SwipeToDismissBox` in `HomeScreen.kt` also settles on fling velocity; keep its distance-only rule.

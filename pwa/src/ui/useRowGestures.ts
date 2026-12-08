@@ -9,14 +9,23 @@
 //   (waiting notes) are neither picked up nor used as drop targets.
 // - While dragging, a row held over a drop target (dropTargetAt) leaves the list order alone and is
 //   dropped there instead (onDrop): an item onto a section in the rail.
-// - A horizontal move first claims the gesture as a swipe; the row deletes only if the finger
-//   travelled at least SWIPE_DELETE_FRACTION of the row's width — a fast short flick doesn't.
+// - A clearly horizontal first move (within ~27° of horizontal, SWIPE_RATIO) claims the gesture as
+//   a swipe; the row then follows the finger from where the swipe was recognised, so it doesn't jump.
+//   Past SWIPE_DELETE_FRACTION of the row's width the swipe is armed (the row shows it, Android
+//   vibrates); released armed, the row slides out, its gap closes, then it's deleted. Released short
+//   of that it springs back. A fast short flick doesn't delete.
 // - Any other early movement is a scroll, and the gesture is abandoned.
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 export const SWIPE_DELETE_FRACTION = 0.45
 const LONG_PRESS_MS = 380
 const SLOP = 10
+/** A swipe needs |dx| > SWIPE_RATIO·|dy| on the first move; anything steeper is a scroll. */
+const SWIPE_RATIO = 2
+/** Exit animation, matched by the CSS on .row-wrap: slide out, then close the gap. */
+export const SWIPE_OUT_MS = 160
+export const SWIPE_COLLAPSE_MS = 200
+const SWIPE_BACK_MS = 220
 
 type Mode = 'pending' | 'drag' | 'swipe'
 
@@ -26,6 +35,9 @@ interface Gesture {
   startX: number
   startY: number
   el: HTMLElement
+  // swipe: where it was recognised, and the row's width
+  originX?: number
+  width?: number
   timer?: ReturnType<typeof setTimeout>
   // drag
   order?: string[]
@@ -39,7 +51,15 @@ export interface DragView {
   /** Where the finger is, and the drop target under it (if any). */
   x: number; y: number; target: string | null
 }
-export interface SwipeView { id: string; dx: number }
+export interface SwipeView {
+  id: string; dx: number
+  /** Released now, it deletes. */
+  armed: boolean
+  /** 1 or -1, kept while the row springs back through 0. */
+  dir: number
+  /** track: under the finger; back: springing back; out: sliding off; collapse: closing the gap. */
+  phase: 'track' | 'back' | 'out' | 'collapse'
+}
 
 export function useRowGestures(opts: {
   /** Draggable ids in rendered order. */
@@ -72,7 +92,18 @@ export function useRowGestures(opts: {
     return () => document.removeEventListener('touchmove', block)
   }, [])
 
+  // A row that's leaving is gone for the list: drop the state once it no longer renders, or after a
+  // while in case the delete didn't happen, so the row comes back.
+  const swipeIds = opts.swipeIds ?? opts.ids
+  useEffect(() => {
+    const s = swipeRef.current
+    if (s && (s.phase === 'out' || s.phase === 'collapse') && !swipeIds.includes(s.id)) setSwipe(null)
+  })
+
   function start(id: string, x: number, y: number, el: HTMLElement) {
+    // While a row slides out and closes its gap, nothing else starts.
+    const s = swipeRef.current
+    if (s && (s.phase === 'out' || s.phase === 'collapse')) return
     cancel()
     const gesture: Gesture = { id, mode: 'pending', startX: x, startY: y, el }
     if (optsRef.current.onReorder && optsRef.current.ids.includes(id)) {
@@ -106,15 +137,23 @@ export function useRowGestures(opts: {
       if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return
       clearTimeout(gesture.timer)
       const canSwipe = optsRef.current.onSwipe && (optsRef.current.swipeIds ?? optsRef.current.ids).includes(gesture.id)
-      if (canSwipe && Math.abs(dx) > Math.abs(dy)) {
+      if (canSwipe && Math.abs(dx) > SWIPE_RATIO * Math.abs(dy)) {
         gesture.mode = 'swipe'
+        gesture.originX = x
+        gesture.width = gesture.el.getBoundingClientRect().width
         suppressClick.current = true
       } else {
         g.current = null // a scroll
         return
       }
     }
-    if (gesture.mode === 'swipe') setSwipe({ id: gesture.id, dx })
+    if (gesture.mode === 'swipe') {
+      const sdx = x - gesture.originX!
+      const armed = Math.abs(sdx) >= gesture.width! * SWIPE_DELETE_FRACTION
+      if (armed !== !!swipeRef.current?.armed) navigator.vibrate?.(10)
+      const dir = sdx > 0 ? 1 : sdx < 0 ? -1 : swipeRef.current?.dir ?? 1
+      setSwipe({ id: gesture.id, dx: sdx, armed, dir, phase: 'track' })
+    }
     if (gesture.mode === 'drag') {
       const target = optsRef.current.dropTargetAt?.(x, y) ?? null
       if (target && target !== dragRef.current?.target) navigator.vibrate?.(10)
@@ -135,9 +174,12 @@ export function useRowGestures(opts: {
     clearTimeout(gesture.timer)
     if (gesture.mode === 'swipe') {
       const s = swipeRef.current
-      const width = gesture.el.getBoundingClientRect().width
-      setSwipe(null)
-      if (s && Math.abs(s.dx) >= width * SWIPE_DELETE_FRACTION) optsRef.current.onSwipe?.(s.id)
+      if (s?.armed) leave(s, gesture.width!)
+      else if (s) {
+        const back: SwipeView = { ...s, dx: 0, phase: 'back' }
+        setSwipe(back)
+        setTimeout(() => { if (swipeRef.current === back) setSwipe(null) }, SWIPE_BACK_MS)
+      }
     }
     if (gesture.mode === 'drag') {
       const d = dragRef.current
@@ -149,11 +191,28 @@ export function useRowGestures(opts: {
     setTimeout(() => { suppressClick.current = false }, 0)
   }
 
+  /** Slide the row off, close its gap, then delete; without motion, delete straight away. */
+  function leave(s: SwipeView, width: number) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setSwipe(null)
+      optsRef.current.onSwipe?.(s.id)
+      return
+    }
+    setSwipe({ ...s, dx: s.dir * width, phase: 'out' })
+    setTimeout(() => {
+      setSwipe({ ...swipeRef.current!, phase: 'collapse' })
+      setTimeout(() => {
+        optsRef.current.onSwipe?.(s.id)
+        setTimeout(() => { if (swipeRef.current?.id === s.id) setSwipe(null) }, 1500)
+      }, SWIPE_COLLAPSE_MS)
+    }, SWIPE_OUT_MS)
+  }
+
   function cancel() {
     if (g.current) clearTimeout(g.current.timer)
     g.current = null
     setDrag(null)
-    setSwipe(null)
+    if (swipeRef.current?.phase === 'track') setSwipe(null)
   }
 
   /** Props for a row element. */

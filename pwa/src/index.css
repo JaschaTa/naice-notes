@@ -137,10 +137,21 @@ input, textarea { font-size: max(16px, 1em); }
 
 /* ── Item list ── */
 .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
-.row-wrap { position: relative; }
-.swipe-bg { position: absolute; inset: 0; background: var(--error-container); color: var(--on-error-container);
-  display: flex; align-items: center; justify-content: flex-end; padding: 0 24px; font-size: 14px; font-weight: 500; }
+/* A grid of one row, so a swiped-away row can close its gap by animating the track to 0fr
+   (SWIPE_COLLAPSE_MS in useRowGestures.ts). */
+.row-wrap { position: relative; display: grid; grid-template-rows: 1fr; transition: grid-template-rows .2s cubic-bezier(.4,0,.2,1); }
+.row-wrap.swiping { overflow: hidden; }
+.row-wrap.collapse { grid-template-rows: 0fr; }
+.row-wrap.collapse > .row { min-height: 0; }
+/* Behind a swiped row (SwipeBackground): neutral until releasing would delete, then red. */
+.swipe-bg { position: absolute; inset: 0; background: var(--surface-highest); color: var(--on-surface-variant);
+  display: flex; align-items: center; justify-content: flex-end; padding: 0 24px; transition: background-color .15s, color .15s; }
 .swipe-bg.left { justify-content: flex-start; }
+.swipe-bg.armed { background: var(--error); color: var(--surface); }
+.swipe-icon { display: grid; place-items: center; }
+.swipe-icon svg { width: 24px; height: 24px; }
+.swipe-bg.armed .swipe-icon { animation: swipe-pop .28s cubic-bezier(.34,1.56,.64,1) forwards; }
+@keyframes swipe-pop { 0% { transform: scale(1); } 45% { transform: scale(1.35); } 100% { transform: scale(1.15); } }
 .row { position: relative; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: var(--surface);
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; }
 /* Just added on this device: a short light flash — snaps on, holds a beat, fades. On-surface rather

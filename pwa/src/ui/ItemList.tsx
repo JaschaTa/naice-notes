@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { displayText, linkDomain } from '../data/display.ts'
 import type { Item } from '../data/model.ts'
 import { formatDay, formatSince, formatWeeks, isDue, isWaiting, repeatLabel, startOfDayIn } from '../data/schedule.ts'
-import { CheckCircle, ChevronRight, EventIcon, HistoryIcon, LinkIcon, MoreVert, RadioUnchecked, RepeatIcon, ShowNowIcon } from './icons.tsx'
-import { useRowGestures } from './useRowGestures.ts'
+import { CheckCircle, ChevronRight, EventIcon, HistoryIcon, LinkIcon, MoreVert, RadioUnchecked, RepeatIcon, ShowNowIcon, Trash } from './icons.tsx'
+import { SWIPE_DELETE_FRACTION, useRowGestures, type SwipeView } from './useRowGestures.ts'
 
 export interface ItemActions {
   toggle: (item: Item) => void
@@ -70,7 +70,7 @@ export function ItemList({ items, now, actions, fresh, laterOpen, onToggleLater,
   const row = (item: Item) => (
     <Row key={item.id} item={item} now={now} actions={actions} bind={bind(item.id)} fresh={fresh.has(item.id)} inLater={isWaiting(item, now)}
       dy={offsetFor(item.id)} dragging={drag?.id === item.id} lifted={!!target && drag?.id === item.id} anyDragging={!!drag}
-      dx={swipe?.id === item.id ? swipe.dx : 0} />
+      swipe={swipe?.id === item.id ? swipe : null} />
   )
 
   return (
@@ -98,9 +98,9 @@ function sectionAt(x: number, y: number): string | null {
   return null
 }
 
-function Row({ item, now, actions, bind, dy, dx, dragging, lifted, anyDragging, fresh, inLater }: {
+function Row({ item, now, actions, bind, dy, swipe, dragging, lifted, anyDragging, fresh, inLater }: {
   item: Item; now: number; actions: ItemActions; bind: object
-  dy: number; dx: number; dragging: boolean; lifted: boolean; anyDragging: boolean; fresh: boolean; inLater: boolean
+  dy: number; swipe: SwipeView | null; dragging: boolean; lifted: boolean; anyDragging: boolean; fresh: boolean; inLater: boolean
 }) {
   const [editing, setEditing] = useState(false)
   // A ticked repeating note shows its tick for a moment before it goes to Later.
@@ -113,14 +113,16 @@ function Row({ item, now, actions, bind, dy, dx, dragging, lifted, anyDragging, 
     setTicking(true)
     setTimeout(() => { setTicking(false); actions.toggle(item) }, TICK_MS)
   }
-  const transform = dx ? `translateX(${dx}px)` : dy ? `translateY(${dy}px)` : undefined
+  const transform = swipe ? `translateX(${swipe.dx}px)` : dy ? `translateY(${dy}px)` : undefined
+  const wrapCls = ['row-wrap', swipe && 'swiping', swipe?.phase === 'collapse' && 'collapse'].filter(Boolean).join(' ')
 
   return (
     // Clip only while swiping; otherwise the schedule tooltip must be able to overflow the row.
-    <div class="row-wrap" data-id={item.id} style={{ zIndex: dragging ? 3 : undefined, overflow: dx ? 'hidden' : 'visible' }}>
-      {dx !== 0 && <div class={dx > 0 ? 'swipe-bg left' : 'swipe-bg'}>Delete</div>}
+    <div class={wrapCls} data-id={item.id} style={{ zIndex: dragging ? 3 : undefined }}>
+      {swipe && <SwipeBackground swipe={swipe} />}
       <div {...bind} class={cls}
-        style={{ transform, transition: anyDragging && !dragging ? 'transform .15s' : dx ? 'none' : undefined }}>
+        style={{ transform, transition: swipe ? SWIPE_TRANSITION[swipe.phase] : anyDragging && !dragging ? 'transform .15s' : undefined,
+          borderRadius: swipe ? `${Math.min(16, Math.abs(swipe.dx) / 4)}px` : undefined }}>
         {inLater ? (
           // Not on the list yet, so nothing to tick: the only thing to do early is bring it onto the list.
           <button class="check show-now" aria-label="Show now" onClick={() => actions.showNow(item)}><ShowNowIcon /></button>
@@ -144,6 +146,33 @@ function Row({ item, now, actions, bind, dy, dx, dragging, lifted, anyDragging, 
           <button class="more" aria-label="More" onClick={() => actions.openMenu(item)}><MoreVert /></button>
         )}
       </div>
+    </div>
+  )
+}
+
+// Under the finger the row follows it exactly; released, it springs back or accelerates off.
+const SWIPE_TRANSITION: Record<SwipeView['phase'], string> = {
+  track: 'none',
+  back: 'transform .22s cubic-bezier(.2,.8,.2,1), border-radius .22s',
+  out: 'transform .16s cubic-bezier(.4,0,1,1)',
+  collapse: 'none',
+}
+
+/**
+ * What a swiped row uncovers, Gmail-style: a trash icon at the edge it's moving away from, on a
+ * neutral ground that grows the icon in as the row travels. Once releasing would delete, the ground
+ * turns red and the icon pops, so the point of no return is visible before letting go.
+ */
+function SwipeBackground({ swipe }: { swipe: SwipeView }) {
+  const width = document.querySelector('.list')?.clientWidth ?? 360
+  const progress = Math.min(1, Math.abs(swipe.dx) / (width * SWIPE_DELETE_FRACTION))
+  const armed = swipe.armed && swipe.phase !== 'back'
+  const cls = ['swipe-bg', swipe.dir > 0 && 'left', armed && 'armed'].filter(Boolean).join(' ')
+  return (
+    <div class={cls} aria-hidden="true">
+      <span class="swipe-icon" style={armed ? undefined : { opacity: 0.4 + 0.6 * progress, transform: `scale(${0.7 + 0.3 * progress})` }}>
+        <Trash />
+      </span>
     </div>
   )
 }
