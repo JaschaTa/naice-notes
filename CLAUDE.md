@@ -4,7 +4,8 @@ Personal notes app: an Android app sideloaded onto a Samsung Galaxy S24 (SM-S921
 
 ## Repository layout
 
-- `android/` — the Android app (Gradle root). Its notes are in `android/CLAUDE.md`.
+- `android/` — the Android app (Gradle root), in two editions: `personal` (the owner's S24 build, with the Claude inbox push) and `standard` (the public download, `com.naicenotes.app`). Its notes are in `android/CLAUDE.md`.
+- `docs/public-apk-test-plan.md` — state, open steps and the device test plan for the public Android download, until its first release.
 - `pwa/` — iPhone/web client. Its notes are in `pwa/CLAUDE.md`.
 - `supabase/` — sync backend and the sync contract both clients follow.
 - `docs/`, `design-mockups/` — screenshots and design explorations.
