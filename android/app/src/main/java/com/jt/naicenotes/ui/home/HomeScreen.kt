@@ -199,6 +199,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
+import androidx.compose.ui.input.pointer.PointerInputChange
 
 /**
  * Fraction of a row's width the finger must actually travel before a swipe deletes.
@@ -1616,6 +1617,12 @@ private fun ItemRow(
     // A swipe is claimed only if the first move is within ~27° of horizontal (|dx| > 2·|dy|),
     // not Material's 45°: a slightly slanted scroll shouldn't start one.
     var swipeAllowed by remember { mutableStateOf(true) }
+    //
+    // A finger held still for the long-press time is the reorder drag (or a drop onto the
+    // rail), never a swipe: from then on swiping is off for that gesture and nothing it does
+    // can delete. Without this, dragging a note left onto the rail read as a swipe and the
+    // drop deleted it (1.14.0 on the S24).
+    val dragging by rememberUpdatedState(isDragging)
     val swipeGate = Modifier.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1623,10 +1630,9 @@ private fun ItemRow(
             fingerTravel = 0f
             val slop = 8.dp.toPx()
             var decided = false
+            var released = false
             var dx = 0f
-            while (true) {
-                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
+            fun track(change: PointerInputChange) {
                 val d = change.position - down.position
                 dx = d.x
                 fingerTravel = abs(d.x)
@@ -1635,7 +1641,26 @@ private fun ItemRow(
                     decided = true
                 }
             }
-            if (decided && swipeAllowed && !isClaudeSection && rowWidthPx > 0f &&
+            // Until the first real move, or the long-press time, whichever comes first.
+            val beforeHold = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (!decided) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                    if (change == null || !change.pressed) {
+                        released = true
+                        break
+                    }
+                    track(change)
+                }
+            }
+            val held = beforeHold == null
+            if (held) swipeAllowed = false
+            while (!released) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                track(change)
+                if (held) swipeAllowed = false
+            }
+            if (!held && !dragging && decided && swipeAllowed && !isClaudeSection && rowWidthPx > 0f &&
                 fingerTravel >= rowWidthPx * SWIPE_DELETE_FRACTION
             ) {
                 deleteBySwipe(toStart = dx < 0f)
@@ -1696,10 +1721,12 @@ private fun ItemRow(
         modifier = modifier
             .onSizeChanged { rowWidthPx = it.width.toFloat() }
             .then(swipeGate),
-        gesturesEnabled = swipeAllowed && !isClaudeSection,
+        gesturesEnabled = swipeAllowed && !isDragging && !isClaudeSection,
         onDismiss = { value ->
             when {
                 deleting -> Unit
+                // A drag that Material still read as a swipe: never a delete.
+                !swipeAllowed || dragging -> swipeScope.launch { dismissState.reset() }
                 rowWidthPx > 0f && fingerTravel >= rowWidthPx * SWIPE_DELETE_FRACTION ->
                     deleteBySwipe(toStart = value == SwipeToDismissBoxValue.EndToStart)
                 else -> swipeScope.launch { dismissState.reset() }
