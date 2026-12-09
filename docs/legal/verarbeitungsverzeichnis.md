@@ -1,7 +1,7 @@
 # Verzeichnis von Verarbeitungstätigkeiten (Art. 30 Abs. 1 DSGVO)
 
 **Dienst:** Naice Notes (naice-notes.com), kostenlose Notiz- und Listen-App, nur auf Einladung
-**Angelegt:** 27.11.2026 · **Zuletzt geändert:** 27.11.2026
+**Angelegt:** 27.11.2026 · **Zuletzt geändert:** 09.12.2026
 
 ## Verantwortlicher
 
@@ -20,7 +20,7 @@ Informationsfreiheit.
 |---|---|---|---|---|
 | Cloudflare, Inc. | Hosting Website/App (Workers) | USA | EU-US Data Privacy Framework (Art. 45) | Customer DPA v6.4 (03.04.2026), Teil der Self-Serve-Bedingungen |
 | Supabase Pte. Ltd. | Datenbank, Authentifizierung, Edge Functions; Region Frankfurt (AWS) | Singapur | SCC Modul 2 (Art. 46 Abs. 2 lit. c), irisches Recht | DPA Version 1 (01.08.2026), Teil der ToS (§ 7(b)); SCC durch Annahme (DPA § 12.2) |
-| OpenRouter, Inc. | Weiterleitung der Rezept-Scan-Anfragen an das KI-Modell | USA | SCC Modul 2 (DPA § 13.2), irisches Recht | DPA vom 26.08.2026, Teil der ToS (§ 10.2) |
+| OpenRouter, Inc. | Weiterleitung der Anfragen von Rezept-Scan und Sprachnotizen an das KI-Modell | USA | SCC Modul 2 (DPA § 13.2), irisches Recht | DPA vom 26.08.2026, Teil der ToS (§ 10.2) |
 | Google (Vertex AI) | KI-Modell (Gemini) hinter OpenRouter | Irland / USA | EU-US Data Privacy Framework (Google LLC) | über OpenRouter |
 | Sendinblue SAS (Brevo) | Versand von Anmeldecodes und Einladungen (SMTP) | Frankreich, Server in der EU | SCC für Zugriffe von Gruppengesellschaften in Indien/USA | DPA = Anhang 3 der Brevo-Nutzungsbedingungen |
 
@@ -28,7 +28,9 @@ Informationsfreiheit.
 
 ### 1. Bereitstellung von Website und App
 
-- **Zweck:** Auslieferung der Website und der Web-App, Sicherheit, Abwehr von Angriffen
+- **Zweck:** Auslieferung der Website und der Web-App, Sicherheit, Abwehr von Angriffen. Die
+  Android-App wird über GitHub Releases verteilt; GitHub verarbeitet die Download-Daten in eigener
+  Verantwortung, an mich geht nichts.
 - **Rechtsgrundlage:** Art. 6 Abs. 1 lit. f DSGVO
 - **Betroffene:** Besucher der Website, Nutzer der App
 - **Daten:** IP-Adresse, Zeitpunkt, aufgerufene URL, Referrer, User-Agent
@@ -57,7 +59,10 @@ Informationsfreiheit.
 - **Rechtsgrundlage:** Art. 6 Abs. 1 lit. b DSGVO
 - **Betroffene:** Nutzer; ggf. Dritte, die in Notizen erwähnt werden
 - **Daten:** Listen (Name, Emoji, Reihenfolge), Notizen (Text, Links, Fälligkeit, Wiederholung,
-  Status), Zeitstempel, Ersteller-ID; lokale Kopie im Browser (IndexedDB)
+  Status, Linktitel und Adresse des Vorschaubilds), Zeitstempel, Ersteller-ID; lokale Kopie im
+  Browser (IndexedDB) bzw. in der Android-App (App-Speicher; in der Android-Sicherung des Nutzers
+  enthalten, die Anmeldesitzung nicht). Die Android-App synchronisiert zusätzlich etwa alle 15 Minuten
+  im Hintergrund.
 - **Empfänger:** Supabase
 - **Löschung:** gelöschte Einträge werden als gelöscht markiert und spätestens nach 31 Tagen
   endgültig entfernt (nächtlicher Job `purge-tombstones`); alles Übrige bei Löschung des Kontos.
@@ -100,6 +105,29 @@ Informationsfreiheit.
   `data_collection: deny`; Google kann Anfragen begrenzt zur Missbrauchserkennung aufbewahren.
   Protokolliert werden nur Modell, Anbieter, Token-Zahl und Erfolg.
 
+### 5a. Sprachnotizen (KI)
+
+- **Zweck:** Umsetzen einer Sprachnachricht in vorgeschlagene Änderungen an den Listen, auf
+  Anforderung des Nutzers, der den Vorschlag vor dem Übernehmen prüft
+- **Rechtsgrundlage:** Art. 6 Abs. 1 lit. b DSGVO; für Notizen anderer Mitglieder einer geteilten
+  Liste Art. 6 Abs. 1 lit. f (Sprachnotizen auch in geteilten Listen)
+- **Betroffene:** Nutzer; Mitglieder geteilter Listen; in Notizen oder der Aufnahme erwähnte Personen
+- **Daten:** Aufnahme (m4a/webm, höchstens 2 Minuten); Namen und Notizen aller Listen des Nutzers
+  (Text, abgehakt, Fälligkeit, Wiederholung) unter Kurzreferenzen statt IDs; heutiges Datum,
+  geöffnete Liste; keine Nutzer-ID, E-Mail oder IP an OpenRouter
+- **Empfänger:** Supabase (Edge Function `voice-notes`), OpenRouter, Google Vertex AI
+- **Löschung:** keine Speicherung von Aufnahme, Transkript oder Listen; OpenRouter Zero Data
+  Retention, `data_collection: deny`; die App verwirft die Aufnahme nach der Prüfung. Protokolliert
+  werden nur Modell, Anbieter, Token-Zahl, Größe der Aufnahme und Anzahl der Änderungen je Art.
+
+### 5b. Linkvorschau (Android-App)
+
+- **Hinweis:** keine Verarbeitung durch den Verantwortlichen. Die Android-App ruft verlinkte Seiten
+  direkt vom Gerät ab (Titel, Vorschaubild); die Seite sieht die IP-Adresse des Geräts. Titel und
+  Bildadresse werden mit der Notiz synchronisiert (3.); das Bild laden beide Apps bei der Anzeige von
+  der verlinkten Seite (Web-App ohne Referrer), bei geteilten Listen auch die Geräte der anderen
+  Mitglieder. In der Datenschutzerklärung offengelegt (Abschnitt 9).
+
 ## Technische und organisatorische Maßnahmen (Art. 32 DSGVO)
 
 - **Zugang:** Anmeldung nur per E-Mail-Code, keine Passwörter; Registrierung nur für eingeladene
@@ -126,3 +154,4 @@ Informationsfreiheit.
 | 27.11.2026 | Verzeichnis angelegt |
 | {{date}} | E-Mail-Versand von Gmail auf Brevo umgestellt |
 | 29.11.2026 | Einladungslinks (4a), Kontolöschung in der App, Speicherdauer angenommener Einladungen |
+| 09.12.2026 | Android-App (Verteilung über GitHub, lokale Speicherung, Hintergrund-Sync), Sprachnotizen (5a), Linkvorschau (5b) |

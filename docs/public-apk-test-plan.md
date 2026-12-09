@@ -12,8 +12,10 @@ package `com.naicenotes.app`). Delete this file once the first public release is
 - **Pushed to `main`:** edition split, Keychain signing, all PWA ports (account, appearance and sheet
   gestures, Later and tick-to-repeat, moving notes across spaces and onto the rail, swipe), the
   drag-deletes fix (1.14.1), and the public build's sign-in gate (`e2d74f2`).
-- **The S24 runs personal 1.14.1 *without* `e2d74f2`.** Reinstalling `android/Naice-Notes.apk` adds
-  "Send feedback" (`LEGAL_EMAIL` is now in `local.properties`).
+- **Step 1 done (2026-12-09):** signed `standard` 1.14.1 built (4.9 MB), certificate as below, no
+  inbox URL, host, path or secret anywhere in the APK (the same check finds all four in the personal
+  APK). On the S24, cases 1–3 passed, no crash in logcat; 4–11 weren't walked through, the user
+  ended testing there. Personal 1.14.1 with `e2d74f2` reinstalled, regression passed.
 - **Release signing:** key `~/naice-notes-keys/naice-notes-release.jks`, alias `naice-notes`, CN
   "Naice Notes", certificate SHA-256 `9df03010f50eccbf5a80a640084557a9e0b79c17922ca5ea81bc8fbd23e584ff`.
   Password in Google Password Manager and in the login Keychain (service `naice-notes-release`). Backup
@@ -23,7 +25,7 @@ package `com.naicenotes.app`). Delete this file once the first public release is
 
 ## Open, in order
 
-1. **Test the public build on the S24** (this plan, below).
+1. ~~**Test the public build on the S24**~~ (this plan, below). Done, see above.
 2. **Privacy policy** (`docs/legal/`, `README.md` "Update the texts when"): add the Android app, and
    that link previews are fetched directly from the phone (the linked site sees the IP). Update
    "Stand". Published text: show the user the diff before committing.

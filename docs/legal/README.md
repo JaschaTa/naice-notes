@@ -76,11 +76,9 @@ every change to a privacy text. The parked terms still use `{{date}}`.
 
 ## Update the texts when
 
-- **voice input and grocery summaries ship:** add a section each, like section 7 (recipe scan).
-  Say what is sent and whether audio is stored.
-- **the Android app is distributed:** add link previews (the phone fetches the linked page
-  directly, so that site sees the user's IP); the Play Store needs the policy URL and an account
-  deletion option.
+- **grocery summaries ship:** add a section like 7 (recipe scan) and 8 (voice notes). Voice notes
+  and the Android app (link previews, GitHub download) are in since 2026-12-09.
+- **the Android app goes to an app store:** it needs the policy URL; account deletion is in the app.
 - **anything costs money:** consumer contract rules (§§ 312 ff. BGB) apply, including the right of
   withdrawal; bring back the terms and rewrite the liability clause.
 - **a blog or editorial content is added:** name a person responsible under § 18(2) MStV.
