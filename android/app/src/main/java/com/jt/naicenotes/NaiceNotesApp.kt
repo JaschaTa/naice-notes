@@ -44,6 +44,7 @@ class NaiceNotesApp : Application() {
                 // metadata (CORS). Fetching here syncs the title back to the PWA.
                 if (linksToFetch) retryMissingLinkPreviews()
             },
+            onWiped = { ClassicWidgetRenderer.renderAll(applicationContext) },
         )
         repository = NotesRepository(
             db = db,
@@ -105,7 +106,8 @@ class NaiceNotesApp : Application() {
     private suspend fun seedIfEmpty() {
         // Not once signed in: an empty phone that's about to pull its notes shouldn't upload
         // two placeholder sections into the account first.
-        if (repository.sectionCount() == 0 && !sync.hasSession) {
+        // Nor in the public build, which starts at sign-in: the server makes the example lists.
+        if (repository.sectionCount() == 0 && !sync.hasSession && !sync.requiresSignIn) {
             repository.addSection(name = "Shopping")
             repository.addSection(name = "Work")
         }

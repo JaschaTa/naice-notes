@@ -698,8 +698,9 @@ fun HomeScreen(
             sections = sections,
             roleOf = ::roleOf,
             onDeleted = {
-                scope.launch { ClassicWidgetRenderer.renderAll(context.applicationContext) }
-                dialog = HomeDialog.AccountDeleted
+                // The widget is redrawn by the sync controller after the wipe.
+                // The public build goes to its sign-in screen, which says so itself.
+                dialog = if (app.sync.requiresSignIn) null else HomeDialog.AccountDeleted
             },
             onDismiss = { dialog = null },
         )

@@ -8,7 +8,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.compose.ui.platform.LocalContext
+import com.jt.naicenotes.NaiceNotesApp
+import com.jt.naicenotes.sync.SyncStatus
 import com.jt.naicenotes.ui.home.HomeScreen
+import com.jt.naicenotes.ui.signin.SignInScreen
 import com.jt.naicenotes.ui.scan.ScanRecipeScreen
 
 /** Result keys: the section a recipe scan just filled and the notes it added, so Home can switch to it and highlight them. */
@@ -24,6 +28,13 @@ private object Routes {
 
 @Composable
 fun NotesNavHost(initialSectionId: Long? = null) {
+    // The public build starts at sign-in while signed out (REQUIRE_SIGN_IN), like the PWA.
+    val sync = (LocalContext.current.applicationContext as NaiceNotesApp).sync
+    val status by sync.status.collectAsStateWithLifecycle()
+    if (sync.requiresSignIn && status == SyncStatus.SignedOut) {
+        SignInScreen(sync)
+        return
+    }
     val navController = rememberNavController()
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) { entry ->

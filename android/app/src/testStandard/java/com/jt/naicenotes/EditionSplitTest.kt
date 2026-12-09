@@ -17,6 +17,8 @@ class EditionSplitTest {
         val inboxFields = BuildConfig::class.java.declaredFields.map { it.name }.filter { it.startsWith("INBOX_PUSH") }
         assertTrue("inbox fields in standard BuildConfig: $inboxFields", inboxFields.isEmpty())
         assertFalse(BuildConfig.CLAUDE)
+        // The public build starts at sign-in and clears the phone on sign-out.
+        assertTrue(BuildConfig.REQUIRE_SIGN_IN)
     }
 
     @Test

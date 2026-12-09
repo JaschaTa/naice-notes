@@ -64,6 +64,8 @@ android {
         create("personal") {
             dimension = "edition"
             buildConfigField("boolean", "CLAUDE", "true")
+            // Works signed out, local-only, as it always has.
+            buildConfigField("boolean", "REQUIRE_SIGN_IN", "false")
             // Vault task-inbox push. Its secret is used for this webhook only: reusing a
             // token across webhooks is prohibited by the company webhook-security rules.
             buildConfigField(
@@ -83,6 +85,8 @@ android {
             dimension = "edition"
             applicationId = "com.naicenotes.app"
             buildConfigField("boolean", "CLAUDE", "false")
+            // Like the PWA: signed out it's a sign-in screen, and signing out clears the phone.
+            buildConfigField("boolean", "REQUIRE_SIGN_IN", "true")
         }
     }
 

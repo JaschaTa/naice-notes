@@ -9,6 +9,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.jt.naicenotes.BuildConfig
 import com.jt.naicenotes.NaiceNotesApp
 import com.jt.naicenotes.data.db.AppDatabase
 import com.jt.naicenotes.data.entity.Section
@@ -19,9 +20,11 @@ import com.jt.naicenotes.data.sync.SignedOutException
 import com.jt.naicenotes.data.sync.SupabaseClient
 import com.jt.naicenotes.data.sync.SyncEngine
 import com.jt.naicenotes.data.sync.inviteUrl
+import com.jt.naicenotes.ui.util.UiPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,7 +65,17 @@ class SyncController(
     anonKey: String,
     /** Called after a pull changed local rows — the app re-renders the widget there. */
     private val onPulled: suspend (applied: Int, linksToFetch: Boolean) -> Unit,
+    /** Called after the phone's notes were cleared (public sign-out, account switch, deletion). */
+    private val onWiped: suspend () -> Unit = {},
 ) {
+    private val appContext = context.applicationContext
+
+    /**
+     * Whose notes Room holds, in the public build: the account last signed in here. Not in the
+     * auth prefs, which a refused refresh clears; this outlives the session on purpose, so the
+     * next sign-in can tell whether it's the same person.
+     */
+    private val owner = appContext.getSharedPreferences(OWNER_PREFS, Context.MODE_PRIVATE)
     private val authStore = AuthStore(context)
     private val client = SupabaseClient(url, anonKey, authStore)
     private val store = RoomSyncStore(db)
@@ -86,9 +99,14 @@ class SyncController(
         }
     }
 
-    private fun initialStatus(): SyncStatus = when {
-        !client.isConfigured -> SyncStatus.Unconfigured
-        else -> client.session?.let { SyncStatus.Idle(it.email, null) } ?: SyncStatus.SignedOut
+    private fun initialStatus(): SyncStatus {
+        if (!client.isConfigured) return SyncStatus.Unconfigured
+        val session = client.session ?: return SyncStatus.SignedOut
+        // Public build: a stored session that isn't the owner of what Room holds (a sign-in cut
+        // short) shows nothing until the first run has cleared the phone (ensureOwner).
+        val stored = owner.getString(K_OWNER, null)
+        if (BuildConfig.REQUIRE_SIGN_IN && stored != null && stored != session.userId) return SyncStatus.SignedOut
+        return SyncStatus.Idle(session.email, null)
     }
 
     /** After a local write: wait for the burst to settle, then sync. */
@@ -114,6 +132,9 @@ class SyncController(
             if (client.isConfigured) _status.value = SyncStatus.SignedOut
             return@withLock
         }
+        // However this session came about (a sign-in cut short by the process dying, say), the
+        // public build never syncs one account's session over another account's notes.
+        ensureOwner(session.userId, freshSignIn = false)
         _status.value = SyncStatus.Syncing(session.email)
         // When the run started, not when it ended: its pull read the server after this instant,
         // so "synced after now" (the Later gate in HomeScreen) holds exactly.
@@ -212,11 +233,64 @@ class SyncController(
 
     suspend fun requestCode(email: String) = client.requestCode(email.trim().lowercase())
 
+    /**
+     * In the public build, under the run lock so no sync can start in between: if Room holds
+     * another account's notes (or notes of nobody known), they go before this account syncs.
+     * A session can end without [signOut] — a sign-out everywhere from the web, a deleted
+     * account, a revoked token — and then only this check stands between the last person's
+     * notes and the next one's account. The same account signing back in keeps its unsynced notes.
+     */
     suspend fun verifyCode(email: String, code: String) {
-        val session = client.verifyCode(email.trim().lowercase(), code.trim())
-        _status.value = SyncStatus.Idle(session.email, null)
+        runLock.withLock {
+            val session = client.verifyCode(email.trim().lowercase(), code.trim())
+            ensureOwner(session.userId, freshSignIn = true)
+            _accountDeleted.value = false
+            lastSyncedAt = null
+            _status.value = SyncStatus.Idle(session.email, null)
+        }
         requestNow()
     }
+
+    /**
+     * Public build only, under [runLock]: if Room holds another account's notes, they go, and
+     * [userId] becomes the owner. Same account: nothing happens. Notes of nobody recorded go
+     * only on a [freshSignIn]; a sync run adopts them instead, so a signed-in install from
+     * before the owner was kept doesn't lose its unsynced notes to its first run after updating.
+     */
+    private suspend fun ensureOwner(userId: String, freshSignIn: Boolean) {
+        if (!BuildConfig.REQUIRE_SIGN_IN) return
+        val previous = owner.getString(K_OWNER, null)
+        if (previous == userId) return
+        if (previous != null || (freshSignIn && syncDao.sectionCount() > 0)) {
+            Log.i(TAG, "Signed in as another account: clearing this phone first")
+            withContext(NonCancellable) { wipeLocal() }
+        }
+        owner.edit().putString(K_OWNER, userId).commit()
+    }
+
+    /** Every table, the account's UI prefs, and the widget. Call under [runLock]. */
+    private suspend fun wipeLocal() {
+        withContext(Dispatchers.IO) { db.clearAllTables() }
+        UiPrefs.clearAll(appContext)
+        onWiped()
+    }
+
+    /**
+     * The public build (`REQUIRE_SIGN_IN`) shows a sign-in screen while signed out, as the PWA
+     * does; a build without sync config stays local-only either way.
+     */
+    val requiresSignIn: Boolean get() = BuildConfig.REQUIRE_SIGN_IN && client.isConfigured
+
+    /** Set once an account is deleted here, for the sign-in screen to say so; cleared on sign-in. */
+    private val _accountDeleted = MutableStateFlow(false)
+    val accountDeleted: StateFlow<Boolean> = _accountDeleted.asStateFlow()
+
+    /**
+     * Local changes not on the server yet, for the sign-out warning: dirty rows and deletes,
+     * plus what the server refused in the last run (kept here, no longer marked dirty).
+     */
+    suspend fun unsyncedChanges(): Int =
+        syncDao.unsyncedCount() + ((_status.value as? SyncStatus.Idle)?.refused ?: 0)
 
     /** Your invite link (`https://naice-notes.com/invite/#<code>`). Online-only. */
     suspend fun inviteLink(): String = inviteUrl(client.inviteCode())
@@ -249,27 +323,47 @@ class SyncController(
         // The account is gone on the server; from here on this always ends signed out.
         try {
             client.forgetSession()
-            withContext(Dispatchers.IO) { db.clearAllTables() }
+            owner.edit().remove(K_OWNER).commit()
+            withContext(NonCancellable) { wipeLocal() }
         } catch (e: Exception) {
             Log.w(TAG, "Delete account: local wipe failed — ${e::class.java.simpleName}: ${e.message}")
         } finally {
             deleteMayHaveLanded = false
             lastSyncedAt = null
+            _accountDeleted.value = true
             _status.value = SyncStatus.SignedOut
         }
     }
 
-    /** Notes stay on the phone; only the link to the server is forgotten. */
-    suspend fun signOut() = runLock.withLock {
-        client.signOut()
-        store.forgetServer()
-        lastSyncedAt = null
-        _status.value = SyncStatus.SignedOut
+    /**
+     * The personal build keeps every note and forgets only the link to the server. The public
+     * build clears the phone, like the PWA: otherwise the next account to sign in on it would
+     * upload the last one's notes into its own.
+     */
+    suspend fun signOut() = withContext(NonCancellable) {
+        // Not cancellable: a sign-out cut short after the session went but before the wipe
+        // would leave the notes behind with nobody signed in. And the wipe comes first, so even
+        // a crash leaves at worst a signed-in, empty phone that pulls everything back.
+        runLock.withLock {
+            debounce?.cancel()
+            if (BuildConfig.REQUIRE_SIGN_IN) {
+                wipeLocal()
+                owner.edit().remove(K_OWNER).commit()
+                client.signOut()
+            } else {
+                client.signOut()
+                store.forgetServer()
+            }
+            lastSyncedAt = null
+            _status.value = SyncStatus.SignedOut
+        }
     }
 
     companion object {
         private const val TAG = "NaiceNotes"
         private const val LOCAL_WRITE_DEBOUNCE_MS = 1_500L
+        private const val OWNER_PREFS = "naice_data_owner"
+        private const val K_OWNER = "user_id"
         const val FOREGROUND_INTERVAL_MS = 60_000L
 
         fun schedulePeriodic(context: Context) {

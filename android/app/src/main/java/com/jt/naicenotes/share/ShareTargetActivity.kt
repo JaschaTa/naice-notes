@@ -27,6 +27,16 @@ class ShareTargetActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as NaiceNotesApp
+        // The public build has nothing to add to while signed out: send them to sign in.
+        if (app.sync.requiresSignIn && !app.sync.hasSession) {
+            Toast.makeText(this, "Sign in to Naice Notes first", Toast.LENGTH_SHORT).show()
+            startActivity(
+                android.content.Intent(this, com.jt.naicenotes.MainActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            finish()
+            return
+        }
 
         val shared = readSharedText(intent)
         if (shared.isNullOrBlank()) {

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ButtonDefaults
@@ -85,6 +86,7 @@ fun AccountSheet(
     val scope = rememberCoroutineScope()
     val status by sync.status.collectAsStateWithLifecycle()
     var busy by remember { mutableStateOf(false) }
+    var confirmSignOut by remember { mutableStateOf<Int?>(null) }
 
     GripSheet(onDismiss = onDismiss, label = "Account", full = true) { close ->
         Column(
@@ -133,11 +135,38 @@ fun AccountSheet(
                 }
             }
 
-            // Notes stay on this phone when signing out (unlike the web, which keeps nothing).
+            // The personal build keeps the notes on this phone when signing out; the public one
+            // clears it, like the web, and warns first if something hasn't reached the server.
             Spacer(Modifier.height(18.dp))
             MenuRow("Sign out", divider = false) {
-                scope.launch { sync.signOut() }
-                close()
+                scope.launch {
+                    val pending = if (BuildConfig.REQUIRE_SIGN_IN) sync.unsyncedChanges() else 0
+                    if (pending > 0) {
+                        confirmSignOut = pending
+                    } else {
+                        sync.signOut()
+                        close()
+                    }
+                }
+            }
+            confirmSignOut?.let { pending ->
+                AlertDialog(
+                    onDismissRequest = { confirmSignOut = null },
+                    title = { Text("Sign out?") },
+                    text = { Text("$pending change(s) haven't synced yet and will be lost. Sign out anyway?") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                confirmSignOut = null
+                                scope.launch {
+                                    sync.signOut()
+                                    close()
+                                }
+                            },
+                        ) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = { TextButton(onClick = { confirmSignOut = null }) { Text("Cancel") } },
+                )
             }
             Spacer(Modifier.height(18.dp))
             MenuRow("Delete account…", color = MaterialTheme.colorScheme.error, divider = false, onClick = onDelete)

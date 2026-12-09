@@ -36,6 +36,11 @@ object UiPrefs {
 
     private fun welcomedKey(userId: String) = booleanPreferencesKey("welcomed.$userId")
 
+    /** The public build's sign-out and account switch: nothing of the last account stays, not even its id. */
+    suspend fun clearAll(context: Context) {
+        context.uiDataStore.edit { it.clear() }
+    }
+
     /** Whether a section's Later is open, per section and phone, as the PWA's `laterOpen.<section>`. Closed by default. */
     fun observeLaterOpen(context: Context, sectionId: Long): Flow<Boolean> =
         context.uiDataStore.data.map { it[laterOpenKey(sectionId)] == true }

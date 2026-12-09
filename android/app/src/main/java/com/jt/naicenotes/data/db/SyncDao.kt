@@ -36,6 +36,17 @@ interface SyncDao {
     @Query("DELETE FROM pending_deletes WHERE uuid = :uuid")
     suspend fun unqueueDelete(uuid: String)
 
+    @Query("SELECT COUNT(*) FROM sections")
+    suspend fun sectionCount(): Int
+
+    /** Changes the server doesn't have yet: what signing out of the public build would lose. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM items i JOIN sections s ON s.id = i.sectionId WHERE i.dirty = 1 AND s.remoteKind IS NULL) " +
+            "+ (SELECT COUNT(*) FROM sections WHERE dirty = 1 AND remoteKind IS NULL) " +
+            "+ (SELECT COUNT(*) FROM pending_deletes)",
+    )
+    suspend fun unsyncedCount(): Int
+
     @Query("SELECT * FROM pending_deletes")
     suspend fun pendingDeletes(): List<PendingDelete>
 
